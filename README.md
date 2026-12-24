@@ -26,7 +26,7 @@ Ein Antrag durchläuft die Phasen *Entwurf*, *Eingereicht*, *Erklärung erhalten
 Voraussetzung ist Debian 12 oder neuer (PHP ab 8.2).
 
 ```sh
-sudo apt install postgresql nginx git unzip composer php-fpm php-cli php-pgsql php-xml php-mbstring php-intl php-gd
+sudo apt install postgresql apache2 git unzip composer php-fpm php-cli php-pgsql php-xml php-mbstring php-intl php-gd
 ```
 
 **1. Datenbank.** Mit diesem Benutzer und Passwort meldest du dich später in der App an.
@@ -70,26 +70,40 @@ php bin/console doctrine:migrations:migrate --no-interaction
 sudo chown -R www-data:www-data var
 ```
 
-**3. Webserver.** Als `/etc/nginx/sites-available/rechnungsverwaltung`, danach nach `sites-enabled` verlinken und nginx neu laden:
+**3. Webserver.** Als `/etc/apache2/sites-available/rechnungsverwaltung.conf`:
 
-```nginx
-server {
-    listen 80;
-    server_name rechnungen.local;   # Name oder IP-Adresse des Servers
-    root /var/www/rechnungsverwaltung/public;
+```apache
+<VirtualHost *:80>
+    # Name oder IP-Adresse des Servers
+    ServerName rechnungen.local
+    DocumentRoot /var/www/rechnungsverwaltung/public
 
-    location / { try_files $uri /index.php$is_args$args; }
-    location ~ ^/index\.php(/|$) {
-        fastcgi_pass unix:/run/php/php-fpm.sock;
-        include fastcgi_params;
-        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
-        fastcgi_param DOCUMENT_ROOT $realpath_root;
-        fastcgi_read_timeout 300;       # eine große Jahres-PDF braucht auf dem NAS länger
-        internal;
-    }
-    location ~ \.php$ { return 404; }
-}
+    <Directory /var/www/rechnungsverwaltung/public>
+        Require all granted
+        AllowOverride None
+        Options None
+        DirectoryIndex index.php
+        FallbackResource /index.php
+    </Directory>
+
+    <FilesMatch "\.php$">
+        SetHandler "proxy:unix:/run/php/php-fpm.sock|fcgi://localhost"
+    </FilesMatch>
+    # Eine große Jahres-PDF braucht auf dem NAS länger
+    ProxyTimeout 300
+</VirtualHost>
 ```
+
+Danach einschalten:
+
+```sh
+sudo a2enmod proxy_fcgi
+sudo a2ensite rechnungsverwaltung
+sudo a2dissite 000-default      # nur, wenn du die Apache-Standardseite nicht brauchst
+sudo apache2ctl configtest && sudo systemctl reload apache2
+```
+
+Rufst du die App über die IP-Adresse auf und auf dem Server laufen weitere Apache-Seiten, trage die IP-Adresse als `ServerName` ein.
 
 Die App ist nur für das Heimnetz gedacht. Bitte keine Portfreigabe im Router einrichten. Ohne HTTPS wird das Passwort im Heimnetz unverschlüsselt übertragen.
 
@@ -103,16 +117,27 @@ sudo -u www-data php bin/console cache:clear
 sudo -u www-data php bin/console doctrine:migrations:migrate --no-interaction
 ```
 
-Bei einer Installation vor dem 24.12.2026 fehlt in der nginx-Datei noch die Zeile `fastcgi_read_timeout 300;` (siehe oben). Ohne sie bricht eine sehr große Jahres-PDF nach 60 Sekunden ab.
+**Von nginx auf Apache wechseln.** Nur nötig, wenn die App bisher mit nginx lief. Datenbank, `.env.local` und Dateien bleiben unverändert.
+
+1. Prüfen, ob nginx noch andere Seiten ausliefert: `ls /etc/nginx/sites-enabled /etc/nginx/conf.d`. Manche NAS-Oberflächen, zum Beispiel OpenMediaVault, laufen selbst über nginx. Dann nginx **nicht** abschalten: Beide können sich Port 80 nicht teilen.
+2. Apache installieren. Die Meldung, dass er nicht starten konnte, ist normal, solange nginx Port 80 belegt: `sudo apt install apache2`
+3. Die Apache-Datei wie oben unter „Webserver“ anlegen und die Befehle dort ausführen, aber ohne den letzten.
+4. Umschalten:
+
+   ```sh
+   sudo apache2ctl configtest && sudo systemctl disable --now nginx && sudo systemctl restart apache2
+   ```
+
+Klappt etwas nicht, führt `sudo systemctl disable --now apache2 && sudo systemctl enable --now nginx` zurück zum alten Stand.
 
 **Sicherung zurückspielen.** Das ersetzt den heutigen Stand vollständig, deshalb braucht es eine leere Datenbank:
 
 ```sh
-sudo systemctl stop nginx
+sudo systemctl stop apache2
 sudo -u postgres dropdb --force rechnungen
 sudo -u postgres createdb --owner=rechnungen rechnungen
 psql -h 127.0.0.1 -U rechnungen -v ON_ERROR_STOP=1 rechnungen < sicherung.sql
-sudo systemctl start nginx
+sudo systemctl start apache2
 ```
 
 Stammt die Sicherung von einer älteren Version der App, danach noch einmal die Migrationen ausführen.
