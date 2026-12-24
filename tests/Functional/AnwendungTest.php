@@ -1,0 +1,200 @@
+<?php
+
+namespace App\Tests\Functional;
+
+use App\Entity\Rechnung;
+use App\Security\PostgresAnmeldung;
+use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\NullLogger;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+
+/** Braucht eine migrierte PostgreSQL-Testdatenbank, siehe README. */
+final class AnwendungTest extends WebTestCase
+{
+    private const IBAN = 'DE89370400440532013000';
+
+    private KernelBrowser $client;
+
+    protected function setUp(): void
+    {
+        $this->client = self::createClient();
+        self::getContainer()->get(Connection::class)->executeStatement('TRUNCATE rechnung, zahlung, kostentraeger, antrag, antragsposition, zahlungsempfaenger RESTART IDENTITY');
+        self::getContainer()->get('cache.rate_limiter')->clear();
+        $ordner = self::getContainer()->getParameter('kernel.project_dir').'/var/test-rechnungen/2026';
+        is_dir($ordner) || mkdir($ordner, 0777, true);
+        file_put_contents($ordner.'/labor.pdf', '%PDF-1.4 Test');
+    }
+
+    public function testAnmeldungIstPflicht(): void
+    {
+        foreach (['/', '/rechnungen', '/dateien', '/uebersicht/2026/csv'] as $url) {
+            $this->client->request('GET', $url);
+            self::assertResponseRedirects('/anmelden', null, $url);
+        }
+    }
+
+    public function testFalscheAnmeldungUndSperre(): void
+    {
+        $this->anmelden('rechnungen', 'falsch');
+        self::assertSelectorExists('.meldung.fehler');
+        $this->anmelden('postgres', 'test-pw');
+        self::assertSelectorExists('.meldung.fehler');
+        for ($i = 0; $i < 5; ++$i) {
+            $this->anmelden('rechnungen', 'falsch');
+        }
+        $this->anmelden('rechnungen', 'test-pw');
+        self::assertSelectorTextContains('.meldung.fehler', 'fehlgeschlagene Anmeldeversuche');
+    }
+
+    public function testOhnePasswortpruefungBleibtDieAnmeldungGesperrt(): void
+    {
+        $anmeldung = new class(self::getContainer()->get(Connection::class), new NullLogger()) extends PostgresAnmeldung {
+            protected function verbinde(string $passwort): bool
+            {
+                return true; // wie "trust" in pg_hba.conf
+            }
+        };
+        self::assertFalse($anmeldung->pruefe('irgendwas'));
+    }
+
+    public function testVonDerRechnungBisZurErstattung(): void
+    {
+        $this->anmelden('rechnungen', 'test-pw');
+        self::assertSelectorTextContains('h1', 'Erstattungsanträge');
+
+        $this->senden('/kostentraeger/neu', 'kostentraeger_typ', ['bezeichnung' => 'Beihilfe', 'kontonummer' => 'DE89 3704 0044 0532 0130 00']);
+        foreach (['L-1' => '1.200,50', 'L-2' => '80'] as $nummer => $betrag) {
+            $this->senden('/rechnungen/neu', 'rechnung_typ', [
+                'zahlungsempfaenger' => 'Labor Süd', 'rechnungsnummer' => $nummer, 'rechnungsdatum' => '2026-01-10',
+                'faelligkeit' => '2026-02-10', 'betrag' => $betrag, 'dateipfad' => '\\\\nas\\rechnungen\\2026\\labor.pdf',
+            ]);
+            self::assertSelectorTextContains('.meldung.erfolg', 'Rechnung gespeichert');
+        }
+        $this->client->request('GET', '/rechnungen/1/datei');
+        self::assertResponseHeaderSame('Content-Type', 'application/pdf');
+
+        $this->senden('/rechnungen/1/zahlungen/neu', 'zahlung_typ', ['datum' => '2026-02-01', 'betrag' => '1000', 'kontonummer' => self::IBAN]);
+        self::assertSelectorTextContains('main', 'Teilbezahlt');
+        $this->senden('/rechnungen/1/zahlungen/neu', 'zahlung_typ', ['datum' => '2026-02-02', 'kontonummer' => self::IBAN]);
+        self::assertSelectorTextContains('main', 'Bezahlt');
+
+        // Gleicher Name, andere Schreibweise: kein zweiter Zahlungsempfänger, doppelte Nummer wird erkannt
+        $this->senden('/rechnungen/neu', 'rechnung_typ', ['zahlungsempfaenger' => 'labor süd', 'rechnungsnummer' => 'L-1', 'rechnungsdatum' => '2026-01-10', 'betrag' => '1'], false);
+        self::assertSelectorTextContains('form.formular', 'schon erfasst');
+        $this->client->request('GET', '/zahlungsempfaenger');
+        self::assertSelectorCount(1, 'main tbody tr');
+
+        // Entwurf, danach Einreichung und Austausch der Rechnungen
+        $this->senden('/antraege/neu', 'antrag_typ', ['kostentraeger' => '1', 'rechnungen' => ['1', '2']]);
+        self::assertSelectorTextContains('h1', 'Entwurf');
+        $this->client->request('GET', '/antraege/1/erklaerung');
+        self::assertResponseRedirects('/antraege/1/bearbeiten');
+        $this->senden('/antraege/1/bearbeiten', 'antrag_typ', ['datum' => '2026-02-05', 'rechnungen' => ['1']]);
+        self::assertSelectorTextContains('h1', 'Eingereicht');
+        self::assertSelectorCount(1, 'main tbody tr');
+
+        $this->client->request('GET', '/uebersicht/2026');
+        self::assertSelectorTextContains('main tbody', 'Vorläufig, Erklärung fehlt');
+
+        $crawler = $this->client->request('GET', '/antraege/1/erklaerung');
+        $form = $crawler->selectButton('Speichern')->form();
+        $form['erklaerung_typ[erklaerungsdatum]'] = '2026-03-01';
+        $form['erklaerung_typ[eingangsdatum]'] = '2026-03-05';
+        $this->client->submit($form);
+        self::assertResponseStatusCodeSame(422, 'Betrag und Empfängerkonto fehlen');
+        $form['erklaerung_typ[positionen][0][erstattungsbetrag]'] = '600,25';
+        $form['erklaerung_typ[empfaengerkonto]'] = self::IBAN;
+        $this->client->submit($form);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('h1', 'Erstattung eingegangen');
+
+        $this->client->request('GET', '/uebersicht/2026');
+        self::assertSelectorTextContains('main tbody', 'Endgültig seit 01.03.2026');
+        self::assertSelectorTextContains('main tfoot', '600,25');
+        $this->client->request('GET', '/uebersicht/2025');
+        self::assertSelectorTextContains('main', 'keine Rechnung');
+        $this->client->request('GET', '/uebersicht/2026/csv');
+        self::assertStringContainsString('600,25;"Endgültig seit', $this->client->getResponse()->getContent());
+        $this->client->request('GET', '/uebersicht/2026/pdf');
+        self::assertStringStartsWith('%PDF', $this->client->getResponse()->getContent());
+
+        // Filter nach Phase und Datum
+        foreach (['' => 1, '?phase=eingegangen' => 1, '?phase=entwurf' => 0, '?nach=erklaerungsdatum&von=2026-03-01&bis=2026-03-01' => 1, '?nach=eingangsdatum&bis=2026-03-04' => 0, '?von=quatsch&phase[]=x' => 400] as $filter => $anzahl) {
+            $this->client->request('GET', '/'.$filter);
+            400 === $anzahl ? self::assertResponseStatusCodeSame(400) : self::assertSelectorCount($anzahl, 'main tbody tr');
+        }
+
+        // Mit Erklärung sind die Rechnungen festgeschrieben, auch gegen manipulierte Eingaben
+        $this->senden('/antraege/1/bearbeiten', 'antrag_typ', ['datum' => '2026-02-05', 'rechnungen' => ['2']]);
+        self::assertSelectorTextContains('main tbody', 'L-1');
+        $this->client->request('GET', '/antraege/1');
+        $this->client->submitForm('Erklärung entfernen');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('h1', 'Eingereicht');
+
+        // Löschen nur, wenn nichts mehr daran hängt
+        $this->client->request('GET', '/rechnungen/1');
+        $this->client->submit($this->client->getCrawler()->filter('.gefahr')->form());
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('.meldung.fehler', 'noch Zahlungen');
+        $this->client->request('GET', '/antraege/1');
+        $this->client->submitForm('Löschen');
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        self::assertSame(2, $em->getRepository(Rechnung::class)->count());
+        $this->client->request('POST', '/rechnungen/2/loeschen');
+        self::assertSame(2, $em->getRepository(Rechnung::class)->count(), 'Ohne CSRF-Token wird nichts gelöscht.');
+    }
+
+    public function testBarBezahlterTaxibeleg(): void
+    {
+        $this->anmelden('rechnungen', 'test-pw');
+        $this->senden('/rechnungen/neu', 'rechnung_typ', ['belegart' => 'taxi', 'zahlungsempfaenger' => 'Taxi Huber', 'rechnungsdatum' => '2026-05-04', 'betrag' => '23,50']);
+        self::assertSelectorTextContains('h1', 'Taxi Huber, Taxibeleg vom 04.05.2026');
+        $this->senden('/rechnungen/1/zahlungen/neu', 'zahlung_typ', ['zahlungsart' => 'karte'], false);
+        self::assertSelectorTextContains('form.formular', 'außer bei Barzahlung');
+        $this->senden('/rechnungen/1/zahlungen/neu', 'zahlung_typ', ['zahlungsart' => 'bar']);
+        $this->client->request('GET', '/uebersicht/2026');
+        self::assertSelectorTextContains('main tfoot', '23,50');
+
+        $this->senden('/rechnungen/neu', 'rechnung_typ', ['zahlungsempfaenger' => 'Praxis', 'rechnungsdatum' => '2026-05-04', 'betrag' => '5'], false);
+        self::assertResponseStatusCodeSame(422, 'Eine Rechnung braucht eine Nummer.');
+    }
+
+    public function testFehlerhafteEingaben(): void
+    {
+        $this->anmelden('rechnungen', 'test-pw');
+        $this->senden('/rechnungen/neu', 'rechnung_typ', [
+            'zahlungsempfaenger' => 'X', 'rechnungsnummer' => '1', 'rechnungsdatum' => '2026-02-10', 'faelligkeit' => '2026-01-01',
+            'betrag' => 'viel', 'kontonummer' => 'DE00', 'dateipfad' => 'Z:\\a.pdf',
+        ], false);
+        self::assertResponseStatusCodeSame(422);
+        foreach (['Fälligkeit darf nicht', 'Betrag wie 123,45', 'IBAN', 'Laufwerksbuchstaben'] as $text) {
+            self::assertSelectorTextContains('form.formular', $text);
+        }
+        $this->client->request('GET', '/dateien?ordner=../..');
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', '/dateien?ordner=2026');
+        self::assertSame(['ordner' => [], 'dateien' => ['labor.pdf']], json_decode($this->client->getResponse()->getContent(), true));
+    }
+
+    private function anmelden(string $name, string $passwort): void
+    {
+        $this->client->request('GET', '/anmelden');
+        $this->client->submitForm('Anmelden', ['benutzername' => $name, 'passwort' => $passwort]);
+        $this->client->followRedirect();
+    }
+
+    private function senden(string $url, string $name, array $werte, bool $weiter = true): void
+    {
+        $form = $this->client->request('GET', $url)->selectButton('Speichern')->form();
+        $daten = $form->getPhpValues();
+        $daten[$name] = array_replace($daten[$name], $werte);
+        $this->client->request('POST', $url, $daten);
+        if ($weiter) {
+            self::assertResponseRedirects();
+            $this->client->followRedirect();
+        }
+    }
+}

@@ -1,0 +1,1 @@
+<span class="status {{ {'offen': 'warn', 'teilbezahlt': 'warn', 'überzahlt': 'schlecht', 'bezahlt': 'gut'}[status.value] ?? 'neutral' }}">{{ status.value|capitalize }}</span>

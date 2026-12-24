@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Rechnungsverwaltung{% endblock %}</title>
+    <link rel="stylesheet" href="{{ asset('app.css') }}">
+    <script src="{{ asset('app.js') }}" defer></script>
+</head>
+<body>
+{% if app.user %}
+    {% set route = app.current_route ?? '' %}
+    <header>
+        <nav>
+            <a href="{{ path('antraege') }}" {{ route starts with 'antrag' or route == 'antraege' ? 'aria-current="page"' }}>Anträge</a>
+            <a href="{{ path('rechnungen') }}" {{ route starts with 'rechnung' or route starts with 'zahlung_' ? 'aria-current="page"' }}>Rechnungen</a>
+            <a href="{{ path('kostentraeger') }}" {{ route starts with 'kostentraeger' ? 'aria-current="page"' }}>Kostenträger</a>
+            <a href="{{ path('zahlungsempfaenger') }}" {{ route starts with 'zahlungsempfaenger' ? 'aria-current="page"' }}>Zahlungsempfänger</a>
+            <a href="{{ path('uebersicht') }}" {{ route starts with 'uebersicht' ? 'aria-current="page"' }}>Jahresübersicht</a>
+        </nav>
+        <form method="post" action="{{ path('abmelden') }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token('logout') }}">
+            <button class="schlicht">Abmelden</button>
+        </form>
+    </header>
+{% endif %}
+<main>
+    {% for art, meldungen in app.flashes %}{% for meldung in meldungen %}
+        <p class="meldung {{ art }}" role="status">{{ meldung }}</p>
+    {% endfor %}{% endfor %}
+    {% block body %}{% endblock %}
+</main>
+</body>
+</html>

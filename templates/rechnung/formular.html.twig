@@ -1,0 +1,9 @@
+{% extends 'base.html.twig' %}
+{% block title %}{{ rechnung.id ? 'Rechnung bearbeiten' : 'Neue Rechnung' }}{% endblock %}
+{% block body %}
+<h1>{{ block('title') }}</h1>
+{{ form_start(form, {attr: {class: 'formular'}}) }}
+    {{ form_widget(form) }}
+    <div class="aktionen"><button>Speichern</button><a href="{{ rechnung.id ? path('rechnung', {id: rechnung.id}) : path('rechnungen') }}">Abbrechen</a></div>
+{{ form_end(form) }}
+{% endblock %}

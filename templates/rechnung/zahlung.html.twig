@@ -1,0 +1,12 @@
+{% extends 'base.html.twig' %}
+{% block title %}{{ zahlung.id ? 'Zahlung bearbeiten' : 'Zahlung buchen' }}{% endblock %}
+{% block body %}
+{% set r = zahlung.rechnung %}
+<h1>{{ block('title') }}</h1>
+<p>{{ r.bezeichnung }}: Rechnungsbetrag {{ r.betrag|euro }}</p>
+{{ form_start(form, {attr: {class: 'formular'}}) }}
+    {{ form_widget(form) }}
+    <div class="aktionen"><button>Speichern</button><a href="{{ path('rechnung', {id: r.id}) }}">Abbrechen</a></div>
+{{ form_end(form) }}
+{{ include('_konten.html.twig') }}
+{% endblock %}

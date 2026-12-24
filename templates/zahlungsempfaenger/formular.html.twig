@@ -1,0 +1,9 @@
+{% extends 'base.html.twig' %}
+{% block title %}{{ zahlungsempfaenger.id ? 'Zahlungsempfänger bearbeiten' : 'Neuer Zahlungsempfänger' }}{% endblock %}
+{% block body %}
+<h1>{{ block('title') }}</h1>
+{{ form_start(form, {attr: {class: 'formular'}}) }}
+    {{ form_widget(form) }}
+    <div class="aktionen"><button>Speichern</button><a href="{{ path('zahlungsempfaenger') }}">Abbrechen</a></div>
+{{ form_end(form) }}
+{% endblock %}

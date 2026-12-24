@@ -1,0 +1,28 @@
+{% extends 'base.html.twig' %}
+{% block title %}Erstattungsanträge{% endblock %}
+{% set zeitraum = {nach: nach.value, von: von ? von|date('Y-m-d') : null, bis: bis ? bis|date('Y-m-d') : null} %}
+{% block body %}
+<div class="kopf"><h1>Erstattungsanträge</h1><a class="knopf" href="{{ path('antrag_neu') }}">Neuer Antrag</a></div>
+<nav class="jahre" aria-label="Phase">
+    <a href="{{ path('antraege', zeitraum) }}" {{ phase is null ? 'aria-current="page"' }}>Alle ({{ gesamt }})</a>
+    {% for p in phasen %}<a href="{{ path('antraege', zeitraum|merge({phase: p.value})) }}" {{ phase is same as(p) ? 'aria-current="page"' }}>{{ p.bezeichnung }} ({{ anzahlen[p.value] ?? 0 }})</a>{% endfor %}
+</nav>
+<form class="filter" method="get">
+    {% if phase %}<input type="hidden" name="phase" value="{{ phase.value }}">{% endif %}
+    <label>Datum <select name="nach">{% for d in daten %}<option value="{{ d.value }}" {{ d is same as(nach) ? 'selected' }}>{{ d.bezeichnung }}</option>{% endfor %}</select></label>
+    <label>Von <input type="date" name="von" value="{{ zeitraum.von }}"></label>
+    <label>Bis <input type="date" name="bis" value="{{ zeitraum.bis }}"></label>
+    <button class="zweit">Filtern</button>
+    {% if von or bis %}<a href="{{ path('antraege', phase ? {phase: phase.value} : {}) }}">Zeitraum zurücksetzen</a>{% endif %}
+</form>
+{% if antraege %}
+<div class="tabelle"><table>
+    <thead><tr><th>Kostenträger</th><th>Phase</th><th>Eingereicht</th><th>Erklärung</th><th>Eingang</th><th>Bearbeitungsnr.</th><th class="zahl">Rechnungen</th><th class="zahl">Erstattung</th><th class="zahl">Nicht übernommen</th></tr></thead>
+    <tbody>{% for a in antraege %}
+        <tr><td><a href="{{ path('antrag', {id: a.id}) }}">{{ a.kostentraeger.bezeichnung }}</a></td><td>{{ include('_phase.html.twig', {phase: a.phase}) }}</td>
+        {% for d in [a.datum, a.erklaerungsdatum, a.eingangsdatum] %}<td>{{ d ? d|date('d.m.Y') : '–' }}</td>{% endfor %}
+        <td>{{ a.bearbeitungsnummer ?? '–' }}</td><td class="zahl">{{ a.rechnungssumme|euro }}</td><td class="zahl">{{ a.erklaerungsdatum ? a.erstattungssumme|euro : '–' }}</td><td class="zahl">{{ a.nichtUebernommen|euro }}</td></tr>
+    {% endfor %}</tbody>
+</table></div>
+{% else %}<p>{{ phase or von or bis ? 'Kein Antrag passt zu diesem Filter.' : 'Noch keine Anträge erfasst.' }}</p>{% endif %}
+{% endblock %}

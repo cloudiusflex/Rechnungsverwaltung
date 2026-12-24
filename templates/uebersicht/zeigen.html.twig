@@ -1,0 +1,49 @@
+{% extends 'base.html.twig' %}
+{% set s = uebersicht.summen %}
+{% block title %}Jahresübersicht {{ uebersicht.jahr }}{% endblock %}
+{% block body %}
+<div class="kopf">
+    <h1>Jahresübersicht {{ uebersicht.jahr }}</h1>
+    <div class="aktionen">
+        <a class="knopf zweit" href="{{ path('uebersicht_pdf', {jahr: uebersicht.jahr}) }}">PDF</a>
+        <a class="knopf zweit" href="{{ path('uebersicht_csv', {jahr: uebersicht.jahr}) }}">CSV</a>
+    </div>
+</div>
+<nav class="jahre" aria-label="Kalenderjahr">
+    {% for jahr in jahre %}<a href="{{ path('uebersicht_jahr', {jahr: jahr}) }}" {{ jahr == uebersicht.jahr ? 'aria-current="page"' }}>{{ jahr }}</a>{% endfor %}
+</nav>
+<p class="leise">{{ uebersicht.istAbgeschlossen ? 'Abgeschlossenes' : 'Laufendes' }} Kalenderjahr. Es zählt das Fälligkeitsdatum der Rechnung.</p>
+<dl class="kennzahlen">
+    <div class="wichtig"><dt>Nicht erstattet</dt><dd>{{ s.rest|euro }}</dd></div>
+    <div><dt>davon endgültig</dt><dd>{{ uebersicht.endgueltig|euro }}</dd></div>
+    <div><dt>davon vorläufig</dt><dd>{{ uebersicht.vorlaeufig|euro }}</dd></div>
+    <div><dt>Gezahlt</dt><dd>{{ s.bezahlt|euro }}</dd></div>
+    <div><dt>Bewilligt</dt><dd>{{ s.bewilligt|euro }}</dd></div>
+    <div><dt>Bewilligt, nicht eingegangen</dt><dd>{{ (s.bewilligt - s.eingegangen)|euro }}</dd></div>
+</dl>
+{% if uebersicht.anzahlNichtBezahlt %}<p class="meldung hinweis">{{ uebersicht.anzahlNichtBezahlt == 1 ? 'Eine Rechnung ist' : uebersicht.anzahlNichtBezahlt ~ ' Rechnungen sind' }} noch nicht vollständig bezahlt. Als Restbetrag zählt nur, was schon gezahlt wurde.</p>{% endif %}
+{% if uebersicht.anzahlLaufend %}<p class="meldung hinweis">Für {{ uebersicht.anzahlLaufend == 1 ? 'eine Rechnung' : uebersicht.anzahlLaufend ~ ' Rechnungen' }} läuft noch ein Antrag. Erst mit der Kostenübernahmeerklärung steht fest, welcher Betrag offen bleibt.</p>{% endif %}
+
+<h2>Rechnungen mit Restbetrag</h2>
+{% if uebersicht.mitRest %}
+<div class="tabelle"><table>
+    <thead><tr><th>Fällig</th><th>Zahlungsempfänger</th><th>Nummer</th><th class="zahl">Rechnung</th><th class="zahl">Gezahlt</th><th class="zahl">Bewilligt</th><th class="zahl">Restbetrag</th><th>Stand</th></tr></thead>
+    <tbody>
+    {% for r in uebersicht.mitRest %}
+        <tr><td>{{ r.faelligkeit|date('d.m.Y') }}</td><td><a href="{{ path('rechnung', {id: r.id}) }}">{{ r.zahlungsempfaenger.name }}</a></td><td>{{ r.rechnungsnummer ?? r.belegart.bezeichnung }}</td>
+        <td class="zahl">{{ r.betrag|euro }}</td><td class="zahl">{{ r.bezahlt|euro }}</td><td class="zahl">{{ r.bewilligt|euro }}</td><td class="zahl"><strong>{{ r.restbetrag|euro }}</strong></td><td>{{ uebersicht.stand(r) }}</td></tr>
+    {% endfor %}
+    </tbody>
+    {% set t = uebersicht.summen(true) %}
+    <tfoot><tr><th colspan="3">Summe</th><td class="zahl">{{ t.betrag|euro }}</td><td class="zahl">{{ t.bezahlt|euro }}</td><td class="zahl">{{ t.bewilligt|euro }}</td><td class="zahl">{{ t.rest|euro }}</td><td></td></tr></tfoot>
+</table></div>
+{% else %}
+<p>{{ uebersicht.rechnungen ? 'Alle gezahlten Beträge sind erstattet oder bewilligt.' : 'In diesem Jahr ist keine Rechnung fällig.' }}</p>
+{% endif %}
+
+{% if uebersicht.jeKostentraeger %}<h2>Erstattungen je Kostenträger</h2>
+<div class="tabelle"><table>
+    <thead><tr><th>Kostenträger</th><th class="zahl">Rechnungen</th><th class="zahl">Bewilligt</th><th class="zahl">Eingegangen</th></tr></thead>
+    <tbody>{% for name, k in uebersicht.jeKostentraeger %}<tr><td>{{ name }}</td><td class="zahl">{{ k.rechnungen }}</td><td class="zahl">{{ k.bewilligt|euro }}</td><td class="zahl">{{ k.eingegangen|euro }}</td></tr>{% endfor %}</tbody>
+</table></div>{% endif %}
+{% endblock %}

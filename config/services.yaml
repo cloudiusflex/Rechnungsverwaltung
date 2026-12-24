@@ -1,0 +1,12 @@
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    App\:
+        resource: '../src/'
+
+    App\Service\Rechnungsablage:
+        arguments:
+            $sambaPfad: '%env(RECHNUNGEN_SAMBA_PFAD)%'
+            $ordner: '%env(resolve:RECHNUNGEN_ORDNER)%'

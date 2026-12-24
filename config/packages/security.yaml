@@ -1,0 +1,24 @@
+security:
+    providers:
+        postgres:
+            id: App\Security\PostgresBenutzerProvider
+
+    firewalls:
+        dev:
+            pattern: ^/(_profiler(/|$)|(_wdt|assets|build)/)
+            security: false
+        main:
+            lazy: true
+            provider: postgres
+            custom_authenticator: App\Security\PostgresAuthenticator
+            login_throttling:
+                max_attempts: 5
+                interval: '5 minutes'
+            logout:
+                path: abmelden
+                target: anmelden
+                enable_csrf: true
+
+    access_control:
+        - { path: ^/anmelden$, roles: PUBLIC_ACCESS }
+        - { path: ^/, roles: ROLE_USER }

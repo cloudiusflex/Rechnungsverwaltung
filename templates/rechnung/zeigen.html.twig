@@ -1,0 +1,54 @@
+{% extends 'base.html.twig' %}
+{% block title %}{{ rechnung.bezeichnung }}{% endblock %}
+{% block body %}
+<div class="kopf">
+    <h1>{{ rechnung.bezeichnung }}</h1>
+    <div class="aktionen">
+        <a class="knopf zweit" href="{{ path('rechnung_bearbeiten', {id: rechnung.id}) }}">Bearbeiten</a>
+        {{ include('_loeschen.html.twig', {ziel: path('rechnung_loeschen', {id: rechnung.id}), frage: 'Diese Rechnung löschen?'}) }}
+    </div>
+</div>
+<dl class="kennzahlen">
+    <div><dt>Rechnungsbetrag</dt><dd>{{ rechnung.betrag|euro }}</dd></div>
+    <div><dt>Gezahlt</dt><dd>{{ rechnung.bezahlt|euro }}</dd></div>
+    <div><dt>Bewilligt</dt><dd>{{ rechnung.bewilligt|euro }}</dd></div>
+    <div class="wichtig"><dt>Nicht erstattet{{ rechnung.stichtag ? '' : ' (vorläufig)' }}</dt><dd>{{ rechnung.restbetrag|euro }}</dd></div>
+</dl>
+{% if rechnung.uebererstattet %}<p class="meldung hinweis">Bewilligt wurde mehr als der Rechnungsbetrag. Bitte die Erstattungen prüfen.</p>{% endif %}
+<dl class="daten">
+    <dt>Belegart</dt><dd>{{ rechnung.belegart.bezeichnung }}</dd>
+    <dt>Rechnungsdatum</dt><dd>{{ rechnung.rechnungsdatum|date('d.m.Y') }}</dd>
+    <dt>Fälligkeit</dt><dd>{{ rechnung.faelligkeit|date('d.m.Y') }}</dd>
+    <dt>Kontoinhaber</dt><dd>{{ rechnung.kontoinhaber ?? '–' }}</dd>
+    <dt>Kontonummer</dt><dd>{{ rechnung.kontonummer|iban }}</dd>
+    <dt>Rechnungsdatei</dt><dd>
+    {% if rechnung.dateipfad is null %}–
+    {% elseif datei_vorhanden(rechnung) %}<a href="{{ path('rechnung_datei', {id: rechnung.id}) }}" target="_blank" rel="noopener">{{ rechnung.dateipfad|sambapfad }}</a>
+    {% else %}{{ rechnung.dateipfad|sambapfad }} <span class="status schlecht">Datei nicht gefunden</span>{% endif %}</dd>
+</dl>
+
+<div class="kopf"><h2>Zahlungen {{ include('_status.html.twig', {status: rechnung.zahlungsstatus}) }}</h2><a class="knopf" href="{{ path('zahlung_neu', {id: rechnung.id}) }}">Zahlung buchen</a></div>
+{% if rechnung.nochZuZahlen > 0 %}<p>Noch zu zahlen: <strong>{{ rechnung.nochZuZahlen|euro }}</strong></p>
+{% elseif rechnung.nochZuZahlen < 0 %}<p>Zu viel gezahlt: <strong>{{ (-rechnung.nochZuZahlen)|euro }}</strong></p>{% endif %}
+{% if rechnung.zahlungen|length %}
+<div class="tabelle"><table>
+    <thead><tr><th>Datum</th><th class="zahl">Betrag</th><th>Zahlungsart</th><th>Bezahlt von Konto</th><th></th></tr></thead>
+    <tbody>{% for z in rechnung.zahlungen %}
+        <tr><td>{{ z.datum|date('d.m.Y') }}</td><td class="zahl">{{ z.betrag|euro }}</td><td>{{ z.zahlungsart.bezeichnung }}</td><td>{{ z.kontonummer|iban }}</td>
+        <td><div class="aktionen"><a href="{{ path('zahlung_bearbeiten', {id: z.id}) }}">Bearbeiten</a>{{ include('_loeschen.html.twig', {ziel: path('zahlung_loeschen', {id: z.id}), frage: 'Diese Zahlung löschen?', klasse: 'schlicht'}) }}</div></td></tr>
+    {% endfor %}</tbody>
+</table></div>{% endif %}
+
+<h2>Erstattungen</h2>
+{% if rechnung.positionen|length %}
+<div class="tabelle"><table>
+    <thead><tr><th>Antrag vom</th><th>Kostenträger</th><th>Phase</th><th class="zahl">Bewilligt</th><th>Entscheidung</th><th>Bemerkung</th></tr></thead>
+    <tbody>{% for p in rechnung.positionen %}
+        <tr><td><a href="{{ path('antrag', {id: p.antrag.id}) }}">{{ p.antrag.datum ? p.antrag.datum|date('d.m.Y') : 'Entwurf' }}</a></td><td>{{ p.antrag.kostentraeger.bezeichnung }}</td><td>{{ include('_phase.html.twig', {phase: p.antrag.phase}) }}</td><td class="zahl">{{ p.erstattungsbetrag|euro }}</td><td>{{ p.entscheidung ?? "–" }}</td><td>{{ p.bemerkung }}</td></tr>
+    {% endfor %}</tbody>
+</table></div>
+{% endif %}
+{% set verwendet = rechnung.positionen|map(p => p.antrag.kostentraeger.id) %}
+{% set fehlend = kostentraeger|filter(k => k.id not in verwendet) %}
+{% if fehlend %}<p>In keinem Antrag bei: {{ fehlend|map(k => k.bezeichnung)|join(', ') }}</p>{% endif %}
+{% endblock %}

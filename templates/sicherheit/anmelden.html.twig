@@ -1,0 +1,16 @@
+{% extends 'base.html.twig' %}
+{% block title %}Anmelden{% endblock %}
+{% block body %}
+<div class="schmal">
+    <h1>Rechnungsverwaltung</h1>
+    {% if fehler %}<p class="meldung fehler" role="alert">{{ fehler.messageKey|trans(fehler.messageData, 'security') }}</p>{% endif %}
+    <form method="post" class="formular">
+        <div><label for="benutzername">PostgreSQL-Benutzer</label>
+        <input id="benutzername" name="benutzername" value="{{ benutzername }}" autocomplete="username" required autofocus></div>
+        <div><label for="passwort">Passwort</label>
+        <input id="passwort" name="passwort" type="password" autocomplete="current-password" required></div>
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('anmelden') }}">
+        <button>Anmelden</button>
+    </form>
+</div>
+{% endblock %}

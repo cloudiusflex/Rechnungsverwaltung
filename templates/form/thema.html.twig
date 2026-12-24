@@ -1,0 +1,15 @@
+{% use 'form_div_layout.html.twig' %}
+
+{% block dateipfad_widget %}
+    <div class="datei-feld">
+        {{ block('form_widget_simple') }}
+        <button type="button" class="zweit" data-dateiauswahl="{{ path('dateien') }}" data-ziel="{{ id }}" data-freigabe="{{ ''|sambapfad }}">Auswählen</button>
+    </div>
+    <div class="dateiliste" hidden></div>
+{% endblock %}
+
+{% block zahlungsempfaenger_wahl_widget %}
+    {% set attr = attr|merge({list: 'zahlungsempfaenger', autocomplete: 'off', 'data-empfaenger': ''}) %}
+    {{ block('form_widget_simple') }}
+    <datalist id="zahlungsempfaenger">{% for e in vorschlaege %}<option value="{{ e.name }}" data-kontoinhaber="{{ e.kontoinhaber }}" data-kontonummer="{{ e.kontonummer ? e.kontonummer|iban }}"></option>{% endfor %}</datalist>
+{% endblock %}

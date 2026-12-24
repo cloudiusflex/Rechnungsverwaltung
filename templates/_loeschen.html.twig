@@ -1,0 +1,4 @@
+<form method="post" action="{{ ziel }}" data-bestaetigen="{{ frage }}">
+    <input type="hidden" name="_token" value="{{ csrf_token('loeschen') }}">
+    <button class="{{ klasse|default('gefahr') }}">{{ text|default('Löschen') }}</button>
+</form>

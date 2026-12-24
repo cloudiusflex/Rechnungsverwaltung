@@ -1,0 +1,21 @@
+{% extends 'base.html.twig' %}
+{% block title %}{{ antrag.id ? 'Antrag bearbeiten' : 'Neuer Antrag' }}{% endblock %}
+{% block body %}
+<h1>{{ block('title') }}</h1>
+{% if antrag.erklaerungsdatum %}<p class="meldung hinweis">Die Kostenübernahmeerklärung ist schon erfasst. Kostenträger und Rechnungen lassen sich erst wieder ändern, wenn sie entfernt wird.</p>{% endif %}
+{{ form_start(form, {attr: {class: 'formular'}}) }}
+    {{ form_errors(form) }}
+    {{ form_row(form.kostentraeger) }}
+    {{ form_row(form.datum) }}
+    {{ form_row(form.bearbeitungsnummer) }}
+    <fieldset>
+        <legend>Rechnungen</legend>
+        {{ form_errors(form.rechnungen) }}
+        {% if form.rechnungen|length %}
+        <input type="search" data-filter="#rechnungswahl" placeholder="Rechnungen filtern" aria-label="Rechnungen filtern">
+        <div id="rechnungswahl" class="auswahl">{% for feld in form.rechnungen %}<label>{{ form_widget(feld) }} {{ feld.vars.label }}</label>{% endfor %}</div>
+        {% else %}<p>Bitte zuerst eine <a href="{{ path('rechnung_neu') }}">Rechnung erfassen</a>.</p>{% do form.rechnungen.setRendered %}{% endif %}
+    </fieldset>
+    <div class="aktionen"><button>Speichern</button><a href="{{ antrag.id ? path('antrag', {id: antrag.id}) : path('antraege') }}">Abbrechen</a></div>
+{{ form_end(form) }}
+{% endblock %}

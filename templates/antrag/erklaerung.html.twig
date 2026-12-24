@@ -1,0 +1,25 @@
+{% extends 'base.html.twig' %}
+{% block title %}Kostenübernahmeerklärung{% endblock %}
+{% block body %}
+<h1>Kostenübernahmeerklärung</h1>
+<p>{{ antrag.kostentraeger.bezeichnung }}, Antrag vom {{ antrag.datum|date('d.m.Y') }}</p>
+{{ form_start(form, {attr: {class: 'formular breit'}}) }}
+    {{ form_errors(form) }}
+    {{ form_row(form.erklaerungsdatum) }}
+    {{ form_row(form.bearbeitungsnummer) }}
+    <p class="help-text">Bei abgewiesenen Rechnungen 0 eintragen.</p>
+    <div class="tabelle"><table>
+        <thead><tr><th>Rechnung</th><th class="zahl">Rechnungsbetrag</th><th>Erstattung (€)</th><th>Grund bei Kürzung oder Ablehnung</th></tr></thead>
+        <tbody>{% for zeile in form.positionen %}{% set p = zeile.vars.data %}
+            <tr><td>{{ p.rechnung.bezeichnung }}</td><td class="zahl">{{ p.rechnung.betrag|euro }}</td>
+            <td>{{ form_widget(zeile.erstattungsbetrag, {attr: {'aria-label': 'Erstattungsbetrag', 'data-summand': ''}}) }}{{ form_errors(zeile.erstattungsbetrag) }}</td>
+            <td>{{ form_widget(zeile.bemerkung, {attr: {'aria-label': 'Grund'}}) }}{{ form_errors(zeile.bemerkung) }}</td></tr>
+        {% endfor %}</tbody>
+        <tfoot><tr><th colspan="2">Gesamtsumme der Überweisung</th><td class="zahl"><output data-summe>{{ antrag.erstattungssumme|euro }}</output></td><td></td></tr></tfoot>
+    </table></div>
+    {{ form_row(form.eingangsdatum) }}
+    {{ form_row(form.empfaengerkonto) }}
+    <div class="aktionen"><button>Speichern</button><a href="{{ path('antrag', {id: antrag.id}) }}">Abbrechen</a></div>
+{{ form_end(form) }}
+{{ include('_konten.html.twig') }}
+{% endblock %}

@@ -1,0 +1,13 @@
+{% extends 'base.html.twig' %}
+{% block title %}Zahlungsempfänger{% endblock %}
+{% block body %}
+<div class="kopf"><h1>Zahlungsempfänger</h1><a class="knopf" href="{{ path('zahlungsempfaenger_neu') }}">Neuer Zahlungsempfänger</a></div>
+{% if liste %}
+<div class="tabelle"><table>
+    <thead><tr><th>Name</th><th>Kontoinhaber</th><th>Kontonummer</th><th></th></tr></thead>
+    <tbody>{% for k in liste %}
+        <tr><td>{{ k.name }}</td><td>{{ k.kontoinhaber ?? "–" }}</td><td>{{ k.kontonummer|iban }}</td><td><div class="aktionen"><a href="{{ path('zahlungsempfaenger_bearbeiten', {id: k.id}) }}">Bearbeiten</a>{{ include('_loeschen.html.twig', {ziel: path('zahlungsempfaenger_loeschen', {id: k.id}), frage: 'Diesen Zahlungsempfänger löschen?', klasse: 'schlicht'}) }}</div></td></tr>
+    {% endfor %}</tbody>
+</table></div>
+{% else %}<p>Noch keine Zahlungsempfänger angelegt.</p>{% endif %}
+{% endblock %}
