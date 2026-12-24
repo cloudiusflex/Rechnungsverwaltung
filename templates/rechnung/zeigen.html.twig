@@ -12,7 +12,7 @@
     <div><dt>Rechnungsbetrag</dt><dd>{{ rechnung.betrag|euro }}</dd></div>
     <div><dt>Gezahlt</dt><dd>{{ rechnung.bezahlt|euro }}</dd></div>
     <div><dt>Bewilligt</dt><dd>{{ rechnung.bewilligt|euro }}</dd></div>
-    <div class="wichtig"><dt>Nicht erstattet{{ rechnung.stichtag ? '' : ' (vorläufig)' }}</dt><dd>{{ rechnung.restbetrag|euro }}</dd></div>
+    <div class="wichtig"><dt>Nicht erstattet{{ endgueltig ? '' : ' (vorläufig)' }}</dt><dd>{{ rechnung.restbetrag|euro }}</dd></div>
 </dl>
 {% if rechnung.uebererstattet %}<p class="meldung hinweis">Bewilligt wurde mehr als der Rechnungsbetrag. Bitte die Erstattungen prüfen.</p>{% endif %}
 <dl class="daten">
@@ -48,7 +48,17 @@
     {% endfor %}</tbody>
 </table></div>
 {% endif %}
-{% set verwendet = rechnung.positionen|map(p => p.antrag.kostentraeger.id) %}
-{% set fehlend = kostentraeger|filter(k => k.id not in verwendet) %}
-{% if fehlend %}<p>In keinem Antrag bei: {{ fehlend|map(k => k.bezeichnung)|join(', ') }}</p>{% endif %}
+{% if rechnung.verzichte|length %}
+<ul class="vermerke">{% for v in rechnung.verzichte %}
+    <li><span>{{ v.kostentraeger.bezeichnung }}: wird nicht eingereicht{{ v.grund ? ' (' ~ v.grund ~ ')' }}</span> {{ include('_loeschen.html.twig', {ziel: path('verzicht_loeschen', {id: v.id}), frage: 'Vermerk entfernen?', text: 'Zurücknehmen', klasse: 'schlicht'}) }}</li>
+{% endfor %}</ul>
+{% endif %}
+{% for k in fehlend %}
+<form class="filter" method="post" action="{{ path('verzicht', {id: rechnung.id, kostentraeger: k.id}) }}">
+    <strong>Noch nicht eingereicht bei {{ k.bezeichnung }}</strong>
+    <input type="hidden" name="_token" value="{{ csrf_token('verzicht') }}">
+    <label>Grund (freiwillig) <input name="grund" maxlength="200" placeholder="z. B. nicht erstattungsfähig"></label>
+    <button class="zweit">Wird nicht eingereicht</button>
+</form>
+{% endfor %}
 {% endblock %}

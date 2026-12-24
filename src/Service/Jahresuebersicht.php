@@ -2,7 +2,9 @@
 
 namespace App\Service;
 
+use App\Entity\Kostentraeger;
 use App\Entity\Rechnung;
+use App\Entity\Zahlung;
 use App\Enum\Antragsphase;
 use App\Enum\Zahlungsstatus;
 
@@ -12,8 +14,11 @@ final class Jahresuebersicht
     /** @var list<Rechnung> Rechnungen mit Restbetrag, älteste Fälligkeit zuerst */
     public readonly array $mitRest;
 
-    /** @param list<Rechnung> $rechnungen alle Rechnungen des Jahrs */
-    public function __construct(public readonly int $jahr, public readonly array $rechnungen)
+    /**
+     * @param list<Rechnung>      $rechnungen    alle Rechnungen des Jahrs
+     * @param list<Kostentraeger> $kostentraeger alle Kostenträger, deren Entscheidung abgewartet wird
+     */
+    public function __construct(public readonly int $jahr, public readonly array $rechnungen, private readonly array $kostentraeger)
     {
         $mitRest = array_filter($rechnungen, static fn (Rechnung $r) => $r->getRestbetrag() > 0);
         usort($mitRest, static fn (Rechnung $a, Rechnung $b) => [$a->faelligkeit, $a->getId()] <=> [$b->faelligkeit, $b->getId()]);
@@ -73,7 +78,7 @@ final class Jahresuebersicht
     /** Teil der Restbeträge, der sich nach den vorliegenden Erklärungen nicht mehr ändert. */
     public function endgueltig(): int
     {
-        return array_sum(array_map(static fn (Rechnung $r) => null !== $r->getStichtag() ? $r->getRestbetrag() : 0, $this->mitRest));
+        return array_sum(array_map(fn (Rechnung $r) => $r->istEndgueltig($this->kostentraeger) ? $r->getRestbetrag() : 0, $this->mitRest));
     }
 
     public function vorlaeufig(): int
@@ -86,14 +91,53 @@ final class Jahresuebersicht
         return \count(array_filter($this->rechnungen, static fn (Rechnung $r) => $r->hatLaufendenAntrag()));
     }
 
+    public function anzahlAnderesJahr(): int
+    {
+        return \count(array_filter($this->rechnungen, static fn (Rechnung $r) => $r->istInAnderemJahrBezahlt()));
+    }
+
     public function stand(Rechnung $r): string
     {
+        $namen = static fn (array $liste) => implode(', ', array_map(static fn (Kostentraeger $k) => $k->bezeichnung, $liste));
+
         return match (true) {
-            null !== $r->getStichtag() => 'Endgültig seit '.$r->getStichtag()->format('d.m.Y'),
+            $r->istEndgueltig($this->kostentraeger) => 'Endgültig'.($r->getStichtag() ? ' seit '.$r->getStichtag()->format('d.m.Y') : ''),
             $r->hatLaufendenAntrag() => 'Vorläufig, Erklärung fehlt',
             $r->getNochZuZahlen() > 0 => 'Vorläufig, nicht voll bezahlt',
+            [] !== $offen = $r->nichtEingereichtBei($this->kostentraeger) => 'Vorläufig, nicht eingereicht bei '.$namen($offen),
+            !$r->getPositionen()->isEmpty() => 'Vorläufig, Antrag ist noch Entwurf',
             default => 'Vorläufig, nicht eingereicht',
         };
+    }
+
+    /** Wann und wie bezahlt wurde. */
+    public function zahlungsweg(Rechnung $r): string
+    {
+        return implode('; ', $r->getZahlungen()->map(static fn (Zahlung $z) => \sprintf(
+            '%s %s € (%s)', $z->datum->format('d.m.Y'), Betrag::schreiben($z->betrag), $z->zahlungsart->bezeichnung(),
+        ))->toArray());
+    }
+
+    /** Was jeder Kostenträger entschieden hat, samt Bearbeitungsnummer und Grund. */
+    public function entscheidungen(Rechnung $r): string
+    {
+        $teile = [];
+        foreach ($r->getPositionen() as $p) {
+            $antrag = $p->getAntrag();
+            $teile[] = $antrag->kostentraeger->bezeichnung
+                .($antrag->bearbeitungsnummer ? " ({$antrag->bearbeitungsnummer})" : '').': '
+                .match ($p->erstattungsbetrag) {
+                    null => $antrag->getPhase()->bezeichnung(),
+                    0 => 'abgewiesen',
+                    default => Betrag::schreiben($p->erstattungsbetrag).' € bewilligt',
+                }
+                .($p->bemerkung ? ", {$p->bemerkung}" : '');
+        }
+        foreach ($r->getVerzichte() as $v) {
+            $teile[] = $v->getKostentraeger()->bezeichnung.': nicht eingereicht'.($v->grund ? ", {$v->grund}" : '');
+        }
+
+        return implode('; ', $teile);
     }
 
     public function csv(): string
@@ -101,17 +145,17 @@ final class Jahresuebersicht
         $h = fopen('php://temp', 'r+');
         fwrite($h, "\u{FEFF}"); // damit Excel die Umlaute erkennt
         $zeile = static fn (array $z) => fputcsv($h, array_map(self::csvFeld(...), $z), ';', '"', '');
-        $zeile(['Fälligkeit', 'Zahlungsempfänger', 'Belegart', 'Rechnungsnummer', 'Rechnungsdatum', 'Rechnungsbetrag', 'Gezahlt', 'Bewilligt', 'Eingegangen', 'Restbetrag', 'Stand']);
+        $zeile(['Fälligkeit', 'Zahlungsempfänger', 'Belegart', 'Rechnungsnummer', 'Rechnungsdatum', 'Rechnungsbetrag', 'Gezahlt', 'Bewilligt', 'Eingegangen', 'Restbetrag', 'Stand', 'Zahlungen', 'In anderem Jahr bezahlt', 'Entscheidungen', 'Datei']);
         $geld = static fn (int $c) => Betrag::schreiben($c, false);
         foreach ($this->mitRest as $r) {
             $zeile([
                 $r->faelligkeit->format('d.m.Y'), $r->zahlungsempfaenger->name, $r->belegart->bezeichnung(), $r->rechnungsnummer ?? '', $r->rechnungsdatum->format('d.m.Y'),
                 $geld($r->betrag), $geld($r->getBezahlt()), $geld($r->getBewilligt()), $geld($r->getEingegangen()), $geld($r->getRestbetrag()),
-                $this->stand($r),
+                $this->stand($r), $this->zahlungsweg($r), $r->istInAnderemJahrBezahlt() ? 'ja' : '', $this->entscheidungen($r), $r->dateipfad ?? '',
             ]);
         }
         $s = $this->summen(true);
-        $zeile(['Summe', '', '', '', '', $geld($s['betrag']), $geld($s['bezahlt']), $geld($s['bewilligt']), $geld($s['eingegangen']), $geld($s['rest']), '']);
+        $zeile(['Summe', '', '', '', '', $geld($s['betrag']), $geld($s['bezahlt']), $geld($s['bewilligt']), $geld($s['eingegangen']), $geld($s['rest']), '', '', '', '', '']);
         rewind($h);
 
         return stream_get_contents($h);

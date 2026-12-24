@@ -14,8 +14,9 @@ Ein Antrag durchläuft die Phasen *Entwurf*, *Eingereicht*, *Erklärung erhalten
 
 ## Regeln
 
-- Restbetrag einer Rechnung = gezahlt minus bewilligte Erstattungen aller Kostenträger, mindestens 0.
-- Der Restbetrag ist vorläufig, bis alle eingereichten Anträge eine Erklärung haben und die Rechnung voll bezahlt ist.
+- Restbetrag einer Rechnung = gezahlt minus bewilligte Erstattungen aller Kostenträger, mindestens 0. Zu viel Gezahltes zählt nicht mit.
+- Der Restbetrag ist vorläufig, bis die Rechnung voll bezahlt ist und jeder zuständige Kostenträger entschieden hat. Bei einem Kostenträger, an den die Rechnung bewusst nicht geht, trägst du auf der Rechnungsseite „Wird nicht eingereicht“ ein.
+- „Zuständig ab“ und „Zuständig bis“ beim Kostenträger beziehen sich auf das Rechnungsdatum. So macht ein neuer Kostenträger alte Jahre nicht wieder vorläufig.
 - Das Kalenderjahr in der Jahresübersicht richtet sich nach der **Fälligkeit** der Rechnung. Für die Steuererklärung kann ein anderes Datum maßgeblich sein. Bitte dort prüfen.
 
 ## Installation auf Debian

@@ -67,3 +67,12 @@ input:disabled, select:disabled { background: var(--flaeche); }
 .filter { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 16px; margin: 16px 0; }
 .filter label { color: var(--leise); font-size: .875rem; }
 .filter input, .filter select { display: block; width: auto; font-size: 1rem; color: var(--text); }
+.auswahl em, .alle { color: var(--leise); font-style: normal; font-size: .875rem; }
+.formular .alle { display: block; margin-bottom: 8px; font-weight: 400; }
+.vermerke { padding: 0; list-style: none; }
+.vermerke li { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0; }
+.filter strong { align-self: center; }
+.naechster { padding: 14px 16px; margin: 0 0 24px; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 6px; }
+.naechster label { display: block; }
+.naechster ul { margin: 4px 0 0; padding: 0; list-style: none; color: var(--schlecht); }
+.naechster input[list] { width: 290px; max-width: 100%; }

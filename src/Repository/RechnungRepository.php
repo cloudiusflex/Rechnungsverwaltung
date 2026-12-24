@@ -32,8 +32,10 @@ class RechnungRepository extends ServiceEntityRepository
                 ->setParameter('bis', \sprintf('%04d-12-31', $jahr));
         }
 
-        // Zwei Abfragen statt einer, sonst vervielfachen sich Zahlungen mal Positionen.
+        // Mehrere Abfragen statt einer, sonst vervielfachen sich Zahlungen mal Positionen.
         (clone $qb)->addSelect('p', 'a', 'k')->leftJoin('r.positionen', 'p')->leftJoin('p.antrag', 'a')->leftJoin('a.kostentraeger', 'k')->getQuery()->getResult();
+
+        (clone $qb)->addSelect('v')->leftJoin('r.verzichte', 'v')->getQuery()->getResult();
 
         return $qb->addSelect('z', 'e')->leftJoin('r.zahlungen', 'z')->join('r.zahlungsempfaenger', 'e')->getQuery()->getResult();
     }

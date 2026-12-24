@@ -3,11 +3,16 @@
 namespace App\Controller;
 
 use App\Entity\Antrag;
+use App\Entity\Kostentraeger;
+use App\Entity\Rechnung;
 use App\Enum\Antragsdatum;
 use App\Enum\Antragsphase;
 use App\Form\AntragTyp;
+use App\Form\EingangTyp;
+use App\Form\EinreichungTyp;
 use App\Form\ErklaerungTyp;
 use App\Repository\AntragRepository;
+use App\Repository\KostentraegerRepository;
 use App\Repository\RechnungRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -51,15 +56,51 @@ final class AntragController extends AbstractController
     }
 
     #[Route('/antraege/neu', name: 'antrag_neu', methods: ['GET', 'POST'])]
-    public function neu(Request $request): Response
+    public function neu(Request $request, AntragRepository $antraege, KostentraegerRepository $kostentraeger): Response
     {
-        return $this->formular($request, new Antrag());
+        $antrag = new Antrag();
+        if ($id = $request->query->getInt('kostentraeger')) {
+            $antrag->kostentraeger = $kostentraeger->find($id);
+        }
+        // Gleiche Rechnungen bei einem anderen Kostenträger einreichen, einzelne lassen sich abwählen.
+        if (($id = $request->query->getInt('vorlage')) && $vorlage = $antraege->find($id)) {
+            $andere = array_values(array_filter($kostentraeger->findeAlle(), static fn (Kostentraeger $k) => $k !== $vorlage->kostentraeger));
+            $rechnungen = $vorlage->getRechnungen();
+            if (1 === \count($andere)) {
+                $antrag->kostentraeger = $andere[0];
+                $rechnungen = array_filter($rechnungen, static fn (Rechnung $r) => [] !== $r->nichtEingereichtBei($andere));
+            }
+            $antrag->setRechnungen($rechnungen);
+        }
+
+        return $this->formular($request, $antrag);
     }
 
-    #[Route('/antraege/{id<\d+>}', name: 'antrag', methods: ['GET'])]
-    public function zeigen(Antrag $antrag): Response
+    #[Route('/antraege/{id<\d+>}', name: 'antrag', methods: ['GET', 'POST'])]
+    public function zeigen(Request $request, Antrag $antrag, AntragRepository $antraege, RechnungRepository $rechnungen): Response
     {
-        return $this->render('antrag/zeigen.html.twig', ['antrag' => $antrag]);
+        // Der nächste Schritt lässt sich direkt hier eintragen.
+        $heute = new \DateTimeImmutable('today');
+        $form = match ($antrag->getPhase()) {
+            Antragsphase::Entwurf => $this->createForm(EinreichungTyp::class, ['datum' => $heute]),
+            Antragsphase::ErklaerungErhalten => $this->createForm(EingangTyp::class, [
+                'eingangsdatum' => $heute,
+                'empfaengerkonto' => $antrag->empfaengerkonto ?? $antraege->letztesEmpfaengerkonto(),
+            ]),
+            default => null,
+        };
+        $form?->handleRequest($request);
+        if ($form?->isSubmitted() && $form->isValid()) {
+            foreach ($form->getData() as $feld => $wert) {
+                $antrag->$feld = $wert;
+            }
+            $this->em->flush();
+            $this->addFlash('erfolg', Antragsphase::Eingereicht === $antrag->getPhase() ? 'Antrag als eingereicht eingetragen.' : 'Zahlungseingang eingetragen.');
+
+            return $this->redirectToRoute('antrag', ['id' => $antrag->getId()]);
+        }
+
+        return $this->render('antrag/zeigen.html.twig', ['antrag' => $antrag, 'form' => $form, 'konten' => $rechnungen->eigeneKonten()]);
     }
 
     #[Route('/antraege/{id<\d+>}/bearbeiten', name: 'antrag_bearbeiten', methods: ['GET', 'POST'])]
@@ -123,6 +164,12 @@ final class AntragController extends AbstractController
     {
         $form = $this->createForm(AntragTyp::class, $antrag)->handleRequest($request);
         if ($form->isSubmitted() && $form->isValid()) {
+            // Wer doch einreicht, verzichtet nicht mehr.
+            foreach ($antrag->getRechnungen() as $rechnung) {
+                if ($verzicht = $rechnung->verzichtBei($antrag->kostentraeger)) {
+                    $rechnung->getVerzichte()->removeElement($verzicht);
+                }
+            }
             $this->em->persist($antrag);
             $this->em->flush();
             $this->addFlash('erfolg', 'Antrag gespeichert.');

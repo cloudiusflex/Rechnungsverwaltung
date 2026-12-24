@@ -20,7 +20,7 @@ final class AnwendungTest extends WebTestCase
     protected function setUp(): void
     {
         $this->client = self::createClient();
-        self::getContainer()->get(Connection::class)->executeStatement('TRUNCATE rechnung, zahlung, kostentraeger, antrag, antragsposition, zahlungsempfaenger RESTART IDENTITY');
+        self::getContainer()->get(Connection::class)->executeStatement('TRUNCATE rechnung, zahlung, kostentraeger, antrag, antragsposition, verzicht, zahlungsempfaenger RESTART IDENTITY');
         self::getContainer()->get('cache.rate_limiter')->clear();
         $ordner = self::getContainer()->getParameter('kernel.project_dir').'/var/test-rechnungen/2026';
         is_dir($ordner) || mkdir($ordner, 0777, true);
@@ -145,6 +145,75 @@ final class AnwendungTest extends WebTestCase
         self::assertSame(2, $em->getRepository(Rechnung::class)->count());
         $this->client->request('POST', '/rechnungen/2/loeschen');
         self::assertSame(2, $em->getRepository(Rechnung::class)->count(), 'Ohne CSRF-Token wird nichts gelöscht.');
+    }
+
+    public function testZweiterAntragVerzichtUndSchnelleintraege(): void
+    {
+        $this->anmelden('rechnungen', 'test-pw');
+        foreach (['Beihilfe', 'PKV'] as $name) {
+            $this->senden('/kostentraeger/neu', 'kostentraeger_typ', ['bezeichnung' => $name, 'kontonummer' => self::IBAN]);
+        }
+        foreach (['R-1', 'R-2'] as $nummer) {
+            $this->senden('/rechnungen/neu', 'rechnung_typ', ['zahlungsempfaenger' => 'Praxis', 'rechnungsnummer' => $nummer, 'rechnungsdatum' => '2026-01-10', 'betrag' => '100']);
+        }
+        $this->senden('/antraege/neu?kostentraeger=1', 'antrag_typ', ['rechnungen' => ['1', '2']]);
+
+        // Schnelleintrag: ohne Datum passiert nichts, mit Datum ist der Antrag eingereicht
+        $this->client->submitForm('Als eingereicht eintragen', ['einreichung_typ[datum]' => '']);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('h1', 'Entwurf');
+        $this->client->submitForm('Als eingereicht eintragen', ['einreichung_typ[datum]' => '2026-02-01']);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('h1', 'Eingereicht');
+        self::assertSelectorNotExists('.naechster');
+
+        // R-2 geht nicht an die PKV: nur R-1 wird übernommen
+        $this->client->request('GET', '/rechnungen/2');
+        $this->client->submitForm('Wird nicht eingereicht', ['grund' => 'Selbstbehalt']);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('.vermerke', 'PKV: wird nicht eingereicht (Selbstbehalt)');
+        $this->client->request('GET', '/rechnungen?offen=2');
+        self::assertSelectorCount(1, 'main tbody tr');
+        $crawler = $this->client->request('GET', '/antraege/neu?vorlage=1');
+        self::assertSame('2', $crawler->filter('#antrag_typ_kostentraeger option[selected]')->attr('value'));
+        self::assertSame(['1'], $crawler->filter('#rechnungswahl input[checked]')->extract(['value']));
+        self::assertSame('1 2', $crawler->filter('#rechnungswahl input[value="2"]')->attr('data-erledigt'));
+
+        // Wer doch einreicht, hebt den Vermerk auf
+        $this->senden('/antraege/neu?vorlage=1', 'antrag_typ', ['rechnungen' => ['1', '2']]);
+        $this->client->request('GET', '/rechnungen/2');
+        self::assertSelectorNotExists('.vermerke');
+
+        // Zahlungseingang direkt am Antrag, falsche IBAN wird abgewiesen
+        $form = $this->client->request('GET', '/antraege/1/erklaerung')->selectButton('Speichern')->form();
+        $form['erklaerung_typ[erklaerungsdatum]'] = '2026-03-01';
+        $form['erklaerung_typ[positionen][0][erstattungsbetrag]'] = '50';
+        $form['erklaerung_typ[positionen][1][erstattungsbetrag]'] = '50';
+        $this->client->submit($form);
+        $this->client->followRedirect();
+        $this->client->submitForm('Zahlungseingang eintragen', ['eingang_typ[eingangsdatum]' => '2026-03-05', 'eingang_typ[empfaengerkonto]' => 'DE00']);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('h1', 'Erklärung erhalten');
+        $this->client->submitForm('Zahlungseingang eintragen', ['eingang_typ[eingangsdatum]' => '2026-03-05', 'eingang_typ[empfaengerkonto]' => self::IBAN]);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('h1', 'Erstattung eingegangen');
+    }
+
+    public function testVerzichtZuruecknehmen(): void
+    {
+        $this->anmelden('rechnungen', 'test-pw');
+        $this->senden('/kostentraeger/neu', 'kostentraeger_typ', ['bezeichnung' => 'Beihilfe', 'kontonummer' => self::IBAN]);
+        $this->senden('/rechnungen/neu', 'rechnung_typ', ['zahlungsempfaenger' => 'Praxis', 'rechnungsnummer' => '1', 'rechnungsdatum' => '2026-01-10', 'betrag' => '100']);
+        $this->client->request('POST', '/rechnungen/1/verzicht/1');
+        $this->client->request('GET', '/rechnungen/1');
+        self::assertSelectorNotExists('.vermerke', 'Ohne CSRF-Token passiert nichts.');
+        $this->client->submitForm('Wird nicht eingereicht');
+        $this->client->followRedirect();
+        self::assertSelectorExists('.vermerke');
+        $this->client->submitForm('Zurücknehmen');
+        $this->client->followRedirect();
+        self::assertSelectorNotExists('.vermerke');
+        self::assertSelectorTextContains('main', 'Noch nicht eingereicht bei Beihilfe');
     }
 
     public function testBarBezahlterTaxibeleg(): void

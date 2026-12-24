@@ -12,8 +12,11 @@
         <legend>Rechnungen</legend>
         {{ form_errors(form.rechnungen) }}
         {% if form.rechnungen|length %}
-        <input type="search" data-filter="#rechnungswahl" placeholder="Rechnungen filtern" aria-label="Rechnungen filtern">
-        <div id="rechnungswahl" class="auswahl">{% for feld in form.rechnungen %}<label>{{ form_widget(feld) }} {{ feld.vars.label }}</label>{% endfor %}</div>
+        <input type="search" data-auswahl="#rechnungswahl" data-kostentraeger="{{ form.kostentraeger.vars.id }}" placeholder="Rechnungen filtern" aria-label="Rechnungen filtern">
+        <label class="alle"><input type="checkbox" data-alle> Auch schon eingereichte oder abgewählte zeigen</label>
+        <div id="rechnungswahl" class="auswahl">{% for feld in form.rechnungen %}<label>{{ form_widget(feld) }} {{ feld.vars.label }} <em hidden>schon eingereicht oder abgewählt</em></label>{% endfor %}</div>
+        <p data-leer hidden>Keine passende Rechnung.</p>
+        <p><strong data-auswahlsumme></strong></p>
         {% else %}<p>Bitte zuerst eine <a href="{{ path('rechnung_neu') }}">Rechnung erfassen</a>.</p>{% do form.rechnungen.setRendered %}{% endif %}
     </fieldset>
     <div class="aktionen"><button>Speichern</button><a href="{{ antrag.id ? path('antrag', {id: antrag.id}) : path('antraege') }}">Abbrechen</a></div>

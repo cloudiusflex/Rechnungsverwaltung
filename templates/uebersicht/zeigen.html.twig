@@ -23,6 +23,7 @@
 </dl>
 {% if uebersicht.anzahlNichtBezahlt %}<p class="meldung hinweis">{{ uebersicht.anzahlNichtBezahlt == 1 ? 'Eine Rechnung ist' : uebersicht.anzahlNichtBezahlt ~ ' Rechnungen sind' }} noch nicht vollständig bezahlt. Als Restbetrag zählt nur, was schon gezahlt wurde.</p>{% endif %}
 {% if uebersicht.anzahlLaufend %}<p class="meldung hinweis">Für {{ uebersicht.anzahlLaufend == 1 ? 'eine Rechnung' : uebersicht.anzahlLaufend ~ ' Rechnungen' }} läuft noch ein Antrag. Erst mit der Kostenübernahmeerklärung steht fest, welcher Betrag offen bleibt.</p>{% endif %}
+{% if uebersicht.anzahlAnderesJahr %}<p class="meldung hinweis">{{ uebersicht.anzahlAnderesJahr == 1 ? 'Eine Rechnung wurde' : uebersicht.anzahlAnderesJahr ~ ' Rechnungen wurden' }} ganz oder teilweise in einem anderen Jahr bezahlt. Für die Steuer zählt in der Regel das Jahr der Zahlung, bitte prüfen.</p>{% endif %}
 
 <h2>Rechnungen mit Restbetrag</h2>
 {% if uebersicht.mitRest %}
@@ -31,7 +32,7 @@
     <tbody>
     {% for r in uebersicht.mitRest %}
         <tr><td>{{ r.faelligkeit|date('d.m.Y') }}</td><td><a href="{{ path('rechnung', {id: r.id}) }}">{{ r.zahlungsempfaenger.name }}</a></td><td>{{ r.rechnungsnummer ?? r.belegart.bezeichnung }}</td>
-        <td class="zahl">{{ r.betrag|euro }}</td><td class="zahl">{{ r.bezahlt|euro }}</td><td class="zahl">{{ r.bewilligt|euro }}</td><td class="zahl"><strong>{{ r.restbetrag|euro }}</strong></td><td>{{ uebersicht.stand(r) }}</td></tr>
+        <td class="zahl">{{ r.betrag|euro }}</td><td class="zahl">{{ r.bezahlt|euro }}</td><td class="zahl">{{ r.bewilligt|euro }}</td><td class="zahl"><strong>{{ r.restbetrag|euro }}</strong></td><td>{{ uebersicht.stand(r) }}{{ r.istInAnderemJahrBezahlt ? '. In anderem Jahr bezahlt' }}</td></tr>
     {% endfor %}
     </tbody>
     {% set t = uebersicht.summen(true) %}
