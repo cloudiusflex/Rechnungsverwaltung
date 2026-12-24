@@ -6,6 +6,7 @@ table { width: 100%; border-collapse: collapse; margin-top: 10pt; }
 th, td { padding: 4pt; border-bottom: .5pt solid #999; text-align: left; vertical-align: top; }
 .zahl { text-align: right; white-space: nowrap; }
 .kopf td { border-bottom: 0; padding-bottom: 1pt; } .details td { font-size: 8pt; color: #333; padding-top: 0; }
+.kopf { page-break-after: avoid; } .summe { page-break-before: avoid; }
 </style></head><body>
 {% set t = uebersicht.summen(true) %}
 <h1>Nicht erstattete Restbeträge {{ uebersicht.jahr }}</h1>
@@ -26,6 +27,6 @@ th, td { padding: 4pt; border-bottom: .5pt solid #999; text-align: left; vertica
 {% if uebersicht.entscheidungen(r) %}<br>{{ uebersicht.entscheidungen(r) }}{% endif %}
 <br>Datei: {{ r.dateipfad ? r.dateipfad|sambapfad : 'nicht verknüpft' }}{% if r.dateipfad and not datei_vorhanden(r) %} (nicht gefunden){% endif %}</td></tr>
 {% else %}<tr><td colspan="10">Keine Restbeträge.</td></tr>{% endfor %}
-<tr><th colspan="5">Summe</th><th class="zahl">{{ t.betrag|euro }}</th><th class="zahl">{{ t.bezahlt|euro }}</th><th class="zahl">{{ t.bewilligt|euro }}</th><th class="zahl">{{ t.rest|euro }}</th><th></th></tr>
+<tr class="summe"><th colspan="5">Summe</th><th class="zahl">{{ t.betrag|euro }}</th><th class="zahl">{{ t.bezahlt|euro }}</th><th class="zahl">{{ t.bewilligt|euro }}</th><th class="zahl">{{ t.rest|euro }}</th><th></th></tr>
 </tbody></table>
 </body></html>
