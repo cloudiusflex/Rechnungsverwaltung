@@ -9,7 +9,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 /** Praxis, Labor, Apotheke usw. Die Bankverbindung hier ist der Vorschlag für neue Rechnungen. */
 #[ORM\Entity(repositoryClass: ZahlungsempfaengerRepository::class)]
-#[UniqueEntity(fields: ['name'], message: 'Diesen Zahlungsempfänger gibt es schon.')]
+#[UniqueEntity(fields: ['name'], repositoryMethod: 'findeGleiche', message: 'Diesen Zahlungsempfänger gibt es schon.')]
 class Zahlungsempfaenger
 {
     #[ORM\Id, ORM\GeneratedValue, ORM\Column]

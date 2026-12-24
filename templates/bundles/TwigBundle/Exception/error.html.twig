@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Fehler {{ status_code }}</title>
+    <link rel="stylesheet" href="{{ asset('app.css') }}">
+</head>
+<body><main>
+{% if status_code == 404 %}
+    <h1>Nicht gefunden</h1>
+    <p>Diese Seite gibt es nicht. Vielleicht wurde der Eintrag gelöscht.</p>
+{% elseif status_code == 503 %}
+    <h1>Datenbank nicht erreichbar</h1>
+    <p>Bitte in einer Minute noch einmal versuchen. Bleibt es dabei, läuft PostgreSQL auf dem Server nicht, oder die Zugangsdaten in <code>.env.local</code> stimmen nicht.</p>
+{% else %}
+    <h1>Das hat nicht geklappt</h1>
+    <p>Auf dem Server ist ein Fehler aufgetreten (Code {{ status_code }}). Bitte prüfen, ob die letzte Eingabe gespeichert wurde. Einzelheiten stehen auf dem Server im Fehlerprotokoll von PHP oder nginx.</p>
+{% endif %}
+    <p><a class="knopf" href="{{ path('antraege') }}">Zur Startseite</a></p>
+</main></body>
+</html>

@@ -199,6 +199,98 @@ final class AnwendungTest extends WebTestCase
         self::assertSelectorTextContains('h1', 'Erstattung eingegangen');
     }
 
+    public function testAltesFensterUeberschreibtNichts(): void
+    {
+        $this->anmelden('rechnungen', 'test-pw');
+        $this->senden('/kostentraeger/neu', 'kostentraeger_typ', ['bezeichnung' => 'PKV', 'kontonummer' => self::IBAN]);
+        foreach (['A', 'B', 'C'] as $nummer) {
+            $this->senden('/rechnungen/neu', 'rechnung_typ', ['zahlungsempfaenger' => 'Praxis', 'rechnungsnummer' => $nummer, 'rechnungsdatum' => '2026-01-10', 'betrag' => '100']);
+        }
+        $this->senden('/antraege/neu', 'antrag_typ', ['kostentraeger' => '1', 'datum' => '2026-02-01', 'rechnungen' => ['1', '2']]);
+
+        // Die Erklärung ist offen, da wird die Rechnungsauswahl geändert. Die Beträge gehörten sonst zu falschen Rechnungen.
+        $alt = $this->client->request('GET', '/antraege/1/erklaerung')->selectButton('Speichern')->form();
+        $this->senden('/antraege/1/bearbeiten', 'antrag_typ', ['rechnungen' => ['2', '3']]);
+        $alt['erklaerung_typ[erklaerungsdatum]'] = '2026-03-01';
+        $alt['erklaerung_typ[positionen][0][erstattungsbetrag]'] = '80';
+        $alt['erklaerung_typ[positionen][1][erstattungsbetrag]'] = '0';
+        $this->client->submit($alt);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('form.formular', 'inzwischen geändert');
+
+        // Auch der Geldeingang gilt nur für die Beträge, die beim Öffnen zu sehen waren.
+        $this->senden('/antraege/1/erklaerung', 'erklaerung_typ', ['erklaerungsdatum' => '2026-03-01', 'positionen' => [['erstattungsbetrag' => '80'], ['erstattungsbetrag' => '0']]]);
+        $eingang = $this->client->getCrawler()->selectButton('Zahlungseingang eintragen')->form(['eingang_typ[eingangsdatum]' => '2026-03-05', 'eingang_typ[empfaengerkonto]' => self::IBAN]);
+        $this->senden('/antraege/1/erklaerung', 'erklaerung_typ', ['positionen' => [['erstattungsbetrag' => '60'], ['erstattungsbetrag' => '0']]]);
+        $this->client->submit($eingang);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('main', 'inzwischen geändert');
+
+        $alt = $this->client->request('GET', '/rechnungen/1/bearbeiten')->selectButton('Speichern')->form();
+        $this->senden('/rechnungen/1/bearbeiten', 'rechnung_typ', ['betrag' => '150']);
+        $alt['rechnung_typ[kontoinhaber]'] = 'Dr. Muster';
+        $this->client->submit($alt);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(15000, (int) self::getContainer()->get(Connection::class)->fetchOne('SELECT betrag FROM rechnung WHERE id = 1'));
+    }
+
+    public function testDatenUndDublettenWerdenGeprueft(): void
+    {
+        $this->anmelden('rechnungen', 'test-pw');
+        $this->senden('/kostentraeger/neu', 'kostentraeger_typ', ['bezeichnung' => 'Beihilfe', 'kontonummer' => self::IBAN]);
+        $this->senden('/kostentraeger/neu', 'kostentraeger_typ', ['bezeichnung' => 'beihilfe'], false);
+        self::assertSelectorTextContains('form.formular', 'gibt es schon');
+
+        $rechnung = ['zahlungsempfaenger' => 'Praxis', 'rechnungsnummer' => 'RE-1', 'rechnungsdatum' => '2026-01-10', 'betrag' => '100'];
+        $this->senden('/rechnungen/neu', 'rechnung_typ', ['rechnungsdatum' => '0026-01-10'] + $rechnung, false);
+        self::assertSelectorTextContains('form.formular', 'vierstellig');
+        $this->senden('/rechnungen/neu', 'rechnung_typ', $rechnung);
+        $this->senden('/rechnungen/neu', 'rechnung_typ', ['rechnungsnummer' => 're-1'] + $rechnung, false);
+        self::assertSelectorTextContains('form.formular', 'schon erfasst');
+
+        $this->senden('/antraege/neu', 'antrag_typ', ['kostentraeger' => '1', 'datum' => '2026-02-01', 'rechnungen' => ['1']]);
+        $erklaerung = ['erklaerungsdatum' => '2026-03-01', 'positionen' => [['erstattungsbetrag' => '130', 'bemerkung' => '']]];
+        $this->senden('/antraege/1/erklaerung', 'erklaerung_typ', ['bearbeitungsnummer' => str_repeat('x', 101)] + $erklaerung, false);
+        self::assertResponseStatusCodeSame(422);
+        $this->senden('/antraege/1/erklaerung', 'erklaerung_typ', $erklaerung);
+        self::assertSelectorTextContains('.meldung.hinweis', 'höher als der Rechnungsbetrag');
+        $this->client->submitForm('Zahlungseingang eintragen', ['eingang_typ[eingangsdatum]' => '2025-03-05', 'eingang_typ[empfaengerkonto]' => self::IBAN]);
+        self::assertResponseStatusCodeSame(422);
+        $this->senden('/antraege/1/bearbeiten', 'antrag_typ', ['datum' => '2026-04-01'], false);
+        self::assertSelectorTextContains('form.formular', 'nicht vor der Einreichung');
+
+        // Der alte Antrag behält das Konto, von dem er erstattet wurde.
+        $this->senden('/kostentraeger/1/bearbeiten', 'kostentraeger_typ', ['kontonummer' => 'DE75512108001245126199']);
+        $this->client->request('GET', '/antraege/1');
+        self::assertSelectorTextContains('.daten', 'DE89 3704');
+    }
+
+    public function testBelegdatumZiehtFaelligkeitMit(): void
+    {
+        $this->anmelden('rechnungen', 'test-pw');
+        $this->senden('/rechnungen/neu', 'rechnung_typ', ['belegart' => 'taxi', 'zahlungsempfaenger' => 'Taxi', 'rechnungsdatum' => '2026-12-28', 'betrag' => '18,40']);
+        $this->senden('/rechnungen/1/bearbeiten', 'rechnung_typ', ['rechnungsdatum' => '2025-12-28']);
+        self::assertSame('2025-12-28', self::getContainer()->get(Connection::class)->fetchOne('SELECT faelligkeit FROM rechnung'));
+    }
+
+    public function testVermerkSchuetztKostentraegerUndAbgelaufeneAnmeldungWirdGemeldet(): void
+    {
+        $this->anmelden('rechnungen', 'test-pw');
+        $this->senden('/kostentraeger/neu', 'kostentraeger_typ', ['bezeichnung' => 'PKV']);
+        $this->senden('/rechnungen/neu', 'rechnung_typ', ['zahlungsempfaenger' => 'Praxis', 'rechnungsnummer' => '1', 'rechnungsdatum' => '2026-01-10', 'betrag' => '100']);
+        $this->client->submitForm('Wird nicht eingereicht');
+        $this->client->request('GET', '/kostentraeger');
+        $this->client->submitForm('Löschen');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('.meldung.fehler', 'Vermerke');
+
+        $form = $this->client->request('GET', '/rechnungen/neu')->selectButton('Speichern')->form();
+        $this->client->getCookieJar()->clear();
+        $this->client->submit($form);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('.meldung.fehler', 'Nicht gespeichert');
+    }
+
     public function testVerzichtZuruecknehmen(): void
     {
         $this->anmelden('rechnungen', 'test-pw');

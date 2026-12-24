@@ -33,13 +33,13 @@ final class ZahlungsempfaengerController extends AbstractController
         return $this->formular($request, new Zahlungsempfaenger());
     }
 
-    #[Route('/{id<\d+>}/bearbeiten', name: 'zahlungsempfaenger_bearbeiten', methods: ['GET', 'POST'])]
+    #[Route('/{id<\d{1,9}>}/bearbeiten', name: 'zahlungsempfaenger_bearbeiten', methods: ['GET', 'POST'])]
     public function bearbeiten(Request $request, Zahlungsempfaenger $zahlungsempfaenger): Response
     {
         return $this->formular($request, $zahlungsempfaenger);
     }
 
-    #[Route('/{id<\d+>}/loeschen', name: 'zahlungsempfaenger_loeschen', methods: ['POST'])]
+    #[Route('/{id<\d{1,9}>}/loeschen', name: 'zahlungsempfaenger_loeschen', methods: ['POST'])]
     #[IsCsrfTokenValid('loeschen')]
     public function loeschen(Zahlungsempfaenger $zahlungsempfaenger): Response
     {

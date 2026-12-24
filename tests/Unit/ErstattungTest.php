@@ -92,9 +92,9 @@ final class ErstattungTest extends TestCase
         $v->grund = 'unter Selbstbehalt';
         $r->getVerzichte()->add($v);
         self::assertTrue($r->istEndgueltig($alle));
-        self::assertSame('Endgültig seit 01.03.2026', $stand());
+        self::assertSame('Endgültig', $stand(), 'Der Verzicht hat kein Datum.');
         $u = new Jahresuebersicht(2026, [$r], $alle);
-        self::assertSame('Beihilfe: 50,00 € bewilligt; PKV: nicht eingereicht, unter Selbstbehalt', $u->entscheidungen($r));
+        self::assertSame('Beihilfe: 50,00 € bewilligt am 01.03.2026; PKV: nicht eingereicht, unter Selbstbehalt', $u->entscheidungen($r));
 
         $a->erklaerungsdatum = $a->datum = null;
         self::assertFalse($r->istEndgueltig($alle), 'Ein Entwurf ist noch nicht entschieden.');
@@ -111,6 +111,37 @@ final class ErstattungTest extends TestCase
         $r->getVerzichte()->add(new Verzicht($r, $k));
         self::assertTrue($r->istEndgueltig([$k]));
         self::assertSame('Endgültig', (new Jahresuebersicht(2026, [$r], [$k]))->stand($r));
+    }
+
+    public function testOhneZustaendigenKostentraegerIstNichtsAbzuwarten(): void
+    {
+        $r = $this->rechnung(1000);
+        $this->zahle($r, 1000);
+        $k = new Kostentraeger();
+        self::assertFalse($r->istEndgueltig([$k]));
+        $k->zustaendigAb = new \DateTimeImmutable('2026-06-01');
+        self::assertTrue($r->istEndgueltig([$k]));
+    }
+
+    public function testStichtagIstDieLetzteNoetigeZahlungWennSieNachDerErklaerungKommt(): void
+    {
+        $r = $this->rechnung(10000);
+        $this->zahle($r, 6000, '2026-02-01');
+        $a = $this->antrag($r);
+        $a->datum = $a->erklaerungsdatum = new \DateTimeImmutable('2026-05-01');
+        $a->getPositionen()[0]->erstattungsbetrag = 5000;
+        $this->zahle($r, 4000, '2026-08-15');
+        self::assertSame('Endgültig seit 15.08.2026', (new Jahresuebersicht(2026, [$r], [$a->kostentraeger]))->stand($r));
+    }
+
+    public function testNichtUebernommenWirdJeRechnungGerechnet(): void
+    {
+        $a = $this->antrag($this->rechnung(10000));
+        $a->setRechnungen([...$a->getRechnungen(), $this->rechnung(10000)]);
+        $a->erklaerungsdatum = new \DateTimeImmutable('2026-05-01');
+        $a->getPositionen()[0]->erstattungsbetrag = 13000;
+        $a->getPositionen()[1]->erstattungsbetrag = 5000;
+        self::assertSame(5000, $a->getNichtUebernommen());
     }
 
     public function testUeberzahlungZaehltNichtAlsRestbetrag(): void

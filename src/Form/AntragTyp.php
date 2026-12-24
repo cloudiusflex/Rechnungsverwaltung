@@ -45,7 +45,11 @@ final class AntragTyp extends AbstractType
                 'class' => Rechnung::class,
                 'choices' => $this->rechnungen->findeFuerJahr(),
                 'choice_label' => static fn (Rechnung $r) => \sprintf('%s · %s € · vom %s, fällig %s', $r->getBezeichnung(), Betrag::schreiben($r->betrag), $r->rechnungsdatum->format('d.m.Y'), $r->faelligkeit->format('d.m.Y')),
-                'choice_attr' => fn (Rechnung $r) => ['data-cent' => $r->betrag, 'data-erledigt' => implode(' ', $this->erledigtBei($r, $antrag, $alle))],
+                'choice_attr' => fn (Rechnung $r) => [
+                    'data-cent' => $r->betrag,
+                    'data-erledigt' => implode(' ', $this->erledigtBei($r, $antrag, $alle)),
+                    'data-fremd' => implode(' ', array_map(static fn (Kostentraeger $k) => $k->getId(), array_filter($alle, static fn (Kostentraeger $k) => !$k->istZustaendigFuer($r) && !$r->verzichtBei($k) && !$r->stehtInAntragBei($k)))),
+                ],
                 'multiple' => true,
                 'expanded' => true,
                 'by_reference' => false,

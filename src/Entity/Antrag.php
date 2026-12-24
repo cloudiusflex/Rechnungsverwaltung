@@ -4,6 +4,7 @@ namespace App\Entity;
 
 use App\Enum\Antragsphase;
 use App\Repository\AntragRepository;
+use App\Validator\Datum;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\DBAL\Types\Types;
@@ -32,6 +33,7 @@ class Antrag
         expression: 'this.erklaerungsdatum !== null',
         constraints: [new Assert\NotNull(message: 'Zu diesem Antrag gibt es schon eine Erklärung, er braucht ein Einreichungsdatum.')],
     )]
+    #[Datum]
     public ?\DateTimeImmutable $datum = null;
 
     /** Vergibt der Kostenträger, ist beim Einreichen also meist noch unbekannt. */
@@ -42,8 +44,14 @@ class Antrag
     /** Stichtag, ab dem feststeht, was erstattet wird und welcher Betrag offen bleibt. */
     #[ORM\Column(type: Types::DATE_IMMUTABLE, nullable: true)]
     #[Assert\NotNull(groups: ['erklaerung'])]
-    #[Assert\GreaterThanOrEqual(propertyPath: 'datum', message: 'Die Erklärung kann nicht vor der Einreichung liegen.', groups: ['erklaerung'])]
+    #[Assert\GreaterThanOrEqual(propertyPath: 'datum', message: 'Die Erklärung kann nicht vor der Einreichung liegen.')]
+    #[Datum]
     public ?\DateTimeImmutable $erklaerungsdatum = null;
+
+    /** Konto, von dem dieser Antrag erstattet wird. Bleibt stehen, wenn der Kostenträger später die Bank wechselt. */
+    #[ORM\Column(length: 34, nullable: true)]
+    #[Assert\Iban(groups: ['erklaerung'])]
+    public ?string $erstattungskonto = null;
 
     #[ORM\Column(length: 34, nullable: true)]
     #[Assert\Iban(groups: ['erklaerung'])]
@@ -56,6 +64,8 @@ class Antrag
 
     /** Zahlungseingang der Gesamtsumme. Leer bedeutet offen. */
     #[ORM\Column(type: Types::DATE_IMMUTABLE, nullable: true)]
+    #[Assert\GreaterThanOrEqual(propertyPath: 'datum', message: 'Das Geld kann nicht vor der Einreichung eingegangen sein.')]
+    #[Datum]
     public ?\DateTimeImmutable $eingangsdatum = null;
 
     /** @var Collection<int, Antragsposition> */
@@ -113,10 +123,12 @@ class Antrag
         return array_sum(array_map(static fn (Rechnung $r) => (int) $r->betrag, $this->getRechnungen()));
     }
 
-    /** Was dieser Kostenträger nicht übernimmt. Steht erst mit der Erklärung fest. */
+    /** Was mit diesem Antrag nicht übernommen wurde, je Rechnung gerechnet. Steht erst mit der Erklärung fest. */
     public function getNichtUebernommen(): ?int
     {
-        return null === $this->erklaerungsdatum ? null : max(0, $this->getRechnungssumme() - $this->getErstattungssumme());
+        return null === $this->erklaerungsdatum ? null : array_sum($this->positionen->map(
+            static fn (Antragsposition $p) => max(0, (int) $p->getRechnung()->betrag - (int) $p->erstattungsbetrag),
+        )->toArray());
     }
 
     public function getPhase(): Antragsphase
@@ -131,7 +143,7 @@ class Antrag
 
     public function erklaerungVerwerfen(): void
     {
-        $this->erklaerungsdatum = $this->eingangsdatum = $this->empfaengerkonto = null;
+        $this->erklaerungsdatum = $this->eingangsdatum = $this->empfaengerkonto = $this->erstattungskonto = null;
         foreach ($this->positionen as $position) {
             $position->erstattungsbetrag = $position->bemerkung = null;
         }

@@ -59,13 +59,15 @@ final class AntragController extends AbstractController
     public function neu(Request $request, AntragRepository $antraege, KostentraegerRepository $kostentraeger): Response
     {
         $antrag = new Antrag();
-        if ($id = $request->query->getInt('kostentraeger')) {
+        if ($id = $this->nummer($request, 'kostentraeger')) {
             $antrag->kostentraeger = $kostentraeger->find($id);
         }
         // Gleiche Rechnungen bei einem anderen Kostenträger einreichen, einzelne lassen sich abwählen.
-        if (($id = $request->query->getInt('vorlage')) && $vorlage = $antraege->find($id)) {
-            $andere = array_values(array_filter($kostentraeger->findeAlle(), static fn (Kostentraeger $k) => $k !== $vorlage->kostentraeger));
+        if (($id = $this->nummer($request, 'vorlage')) && $vorlage = $antraege->find($id)) {
             $rechnungen = $vorlage->getRechnungen();
+            $andere = array_values(array_filter($kostentraeger->findeAlle(), static fn (Kostentraeger $k) => $k !== $vorlage->kostentraeger
+                && [] !== array_filter($rechnungen, $k->istZustaendigFuer(...))));
+            // Bei mehreren zur Auswahl hakt app.js nach der Wahl ab, was dort schon erledigt ist.
             if (1 === \count($andere)) {
                 $antrag->kostentraeger = $andere[0];
                 $rechnungen = array_filter($rechnungen, static fn (Rechnung $r) => [] !== $r->nichtEingereichtBei($andere));
@@ -76,20 +78,26 @@ final class AntragController extends AbstractController
         return $this->formular($request, $antrag);
     }
 
-    #[Route('/antraege/{id<\d+>}', name: 'antrag', methods: ['GET', 'POST'])]
+    #[Route('/antraege/{id<\d{1,9}>}', name: 'antrag', methods: ['GET', 'POST'])]
     public function zeigen(Request $request, Antrag $antrag, AntragRepository $antraege, RechnungRepository $rechnungen): Response
     {
         // Der nächste Schritt lässt sich direkt hier eintragen.
         $heute = new \DateTimeImmutable('today');
         $form = match ($antrag->getPhase()) {
-            Antragsphase::Entwurf => $this->createForm(EinreichungTyp::class, ['datum' => $heute]),
+            Antragsphase::Entwurf => $this->createForm(EinreichungTyp::class, ['datum' => $heute], ['stand_von' => $antrag]),
             Antragsphase::ErklaerungErhalten => $this->createForm(EingangTyp::class, [
                 'eingangsdatum' => $heute,
                 'empfaengerkonto' => $antrag->empfaengerkonto ?? $antraege->letztesEmpfaengerkonto(),
-            ]),
+            ], ['eingereicht_am' => $antrag->datum, 'stand_von' => $antrag]),
             default => null,
         };
         $form?->handleRequest($request);
+        // Der Schritt wurde schon in einem anderen Fenster eingetragen, sein Formular gibt es nicht mehr.
+        if ($request->isMethod('POST') && !$form?->isSubmitted()) {
+            $this->addFlash('fehler', 'Nicht gespeichert: Der Antrag wurde inzwischen geändert. Hier steht der aktuelle Stand.');
+
+            return $this->redirectToRoute('antrag', ['id' => $antrag->getId()]);
+        }
         if ($form?->isSubmitted() && $form->isValid()) {
             foreach ($form->getData() as $feld => $wert) {
                 $antrag->$feld = $wert;
@@ -103,13 +111,13 @@ final class AntragController extends AbstractController
         return $this->render('antrag/zeigen.html.twig', ['antrag' => $antrag, 'form' => $form, 'konten' => $rechnungen->eigeneKonten()]);
     }
 
-    #[Route('/antraege/{id<\d+>}/bearbeiten', name: 'antrag_bearbeiten', methods: ['GET', 'POST'])]
+    #[Route('/antraege/{id<\d{1,9}>}/bearbeiten', name: 'antrag_bearbeiten', methods: ['GET', 'POST'])]
     public function bearbeiten(Request $request, Antrag $antrag): Response
     {
         return $this->formular($request, $antrag);
     }
 
-    #[Route('/antraege/{id<\d+>}/erklaerung', name: 'antrag_erklaerung', methods: ['GET', 'POST'])]
+    #[Route('/antraege/{id<\d{1,9}>}/erklaerung', name: 'antrag_erklaerung', methods: ['GET', 'POST'])]
     public function erklaerung(Request $request, Antrag $antrag, RechnungRepository $rechnungen): Response
     {
         if (null === $antrag->datum) {
@@ -117,6 +125,7 @@ final class AntragController extends AbstractController
 
             return $this->redirectToRoute('antrag_bearbeiten', ['id' => $antrag->getId()]);
         }
+        $antrag->erstattungskonto ??= $antrag->kostentraeger->kontonummer;
         $form = $this->createForm(ErklaerungTyp::class, $antrag)->handleRequest($request);
         if ($form->isSubmitted() && $form->isValid()) {
             $this->em->flush();
@@ -128,7 +137,7 @@ final class AntragController extends AbstractController
         return $this->render('antrag/erklaerung.html.twig', ['form' => $form, 'antrag' => $antrag, 'konten' => $rechnungen->eigeneKonten()]);
     }
 
-    #[Route('/antraege/{id<\d+>}/erklaerung/verwerfen', name: 'antrag_erklaerung_verwerfen', methods: ['POST'])]
+    #[Route('/antraege/{id<\d{1,9}>}/erklaerung/verwerfen', name: 'antrag_erklaerung_verwerfen', methods: ['POST'])]
     #[IsCsrfTokenValid('loeschen')]
     public function erklaerungVerwerfen(Antrag $antrag): Response
     {
@@ -139,7 +148,7 @@ final class AntragController extends AbstractController
         return $this->redirectToRoute('antrag', ['id' => $antrag->getId()]);
     }
 
-    #[Route('/antraege/{id<\d+>}/loeschen', name: 'antrag_loeschen', methods: ['POST'])]
+    #[Route('/antraege/{id<\d{1,9}>}/loeschen', name: 'antrag_loeschen', methods: ['POST'])]
     #[IsCsrfTokenValid('loeschen')]
     public function loeschen(Antrag $antrag): Response
     {
@@ -158,6 +167,14 @@ final class AntragController extends AbstractController
     private function tag(string $wert): ?\DateTimeImmutable
     {
         return \DateTimeImmutable::createFromFormat('!Y-m-d', $wert) ?: null;
+    }
+
+    /** Nummer aus der Adresszeile, 0 wenn sie fehlt oder für die Datenbank zu groß ist. */
+    private function nummer(Request $request, string $name): int
+    {
+        $nummer = $request->query->getInt($name);
+
+        return $nummer > 0 && $nummer <= 2147483647 ? $nummer : 0;
     }
 
     private function formular(Request $request, Antrag $antrag): Response

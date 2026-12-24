@@ -2,6 +2,7 @@
 
 namespace App\Repository;
 
+use App\Entity\Antrag;
 use App\Entity\Rechnung;
 use App\Entity\Zahlungsempfaenger;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -33,7 +34,19 @@ class RechnungRepository extends ServiceEntityRepository
         }
 
         // Mehrere Abfragen statt einer, sonst vervielfachen sich Zahlungen mal Positionen.
-        (clone $qb)->addSelect('p', 'a', 'k')->leftJoin('r.positionen', 'p')->leftJoin('p.antrag', 'a')->leftJoin('a.kostentraeger', 'k')->getQuery()->getResult();
+        $mitAntraegen = (clone $qb)->addSelect('p', 'a', 'k')->leftJoin('r.positionen', 'p')->leftJoin('p.antrag', 'a')->leftJoin('a.kostentraeger', 'k')->getQuery()->getResult();
+
+        // Die Phase eines Antrags hängt an allen seinen Positionen. Ohne diese Abfrage lädt Doctrine sie je Antrag einzeln.
+        $antraege = [];
+        foreach ($mitAntraegen as $rechnung) {
+            foreach ($rechnung->getPositionen() as $position) {
+                $antraege[$position->getAntrag()->getId()] = true;
+            }
+        }
+        if ($antraege) {
+            $this->getEntityManager()->createQueryBuilder()->select('a', 'p')->from(Antrag::class, 'a')->leftJoin('a.positionen', 'p')
+                ->where('a.id IN (:ids)')->setParameter('ids', array_keys($antraege))->getQuery()->getResult();
+        }
 
         (clone $qb)->addSelect('v')->leftJoin('r.verzichte', 'v')->getQuery()->getResult();
 
@@ -41,7 +54,8 @@ class RechnungRepository extends ServiceEntityRepository
     }
 
     /**
-     * Für die Prüfung auf doppelte Rechnungsnummern. Ein gerade erst eingegebener Zahlungsempfänger hat noch keine.
+     * Für die Prüfung auf doppelte Rechnungsnummern. Die genau gleiche Schreibweise geht vor, sonst ließe sich ein altes
+     * Paar wie "RE-1" und "re-1" nicht mehr bearbeiten. Danach ohne Groß- und Kleinschreibung zu unterscheiden. Ein gerade erst eingegebener Zahlungsempfänger hat noch keine.
      *
      * @param array{zahlungsempfaenger: Zahlungsempfaenger, rechnungsnummer: string} $kriterien
      *
@@ -49,7 +63,14 @@ class RechnungRepository extends ServiceEntityRepository
      */
     public function findeGleiche(array $kriterien): array
     {
-        return null === $kriterien['zahlungsempfaenger']->getId() ? [] : $this->findBy($kriterien);
+        if (null === $kriterien['zahlungsempfaenger']->getId()) {
+            return [];
+        }
+
+        return $this->findBy($kriterien) ?: $this->createQueryBuilder('r')
+            ->where('r.zahlungsempfaenger = :empfaenger AND LOWER(r.rechnungsnummer) = LOWER(:nummer)')
+            ->setParameter('empfaenger', $kriterien['zahlungsempfaenger'])->setParameter('nummer', $kriterien['rechnungsnummer'])
+            ->getQuery()->getResult();
     }
 
     /** @return list<int> Jahre mit Rechnungen und das laufende Jahr, neueste zuerst */

@@ -22,7 +22,10 @@ final class Rechnungsablage
     public function relativerPfad(string $eingabe): string
     {
         $pfad = str_replace('\\', '/', trim($eingabe, " \t\r\n\""));
-        $pfad = preg_replace('~^(smb|file):/*~i', '//', $pfad);
+        if (preg_match('~^(smb|file):/*(.*)$~is', $pfad, $m)) {
+            // Aus dem Dateimanager kopierte Adressen sind URL-kodiert.
+            $pfad = '//'.rawurldecode($m[2]);
+        }
 
         if (preg_match('~^[a-z]:~i', $pfad)) {
             throw new \InvalidArgumentException(\sprintf('Laufwerksbuchstaben kennt der Server nicht. Bitte den Pfad mit %s beginnen.', $this->sambaPfad));
@@ -89,7 +92,13 @@ final class Rechnungsablage
         if (str_contains($relativ, "\0") || false === $wurzel = realpath($this->ordner)) {
             return null;
         }
-        $pfad = realpath($wurzel.'/'.$relativ);
+        // Umlaute aus einem Mac bestehen aus zwei Zeichen, getippte aus einem. Beides sieht gleich aus.
+        $pfad = false;
+        foreach (array_unique(array_filter([$relativ, normalizer_normalize($relativ, \Normalizer::FORM_C), normalizer_normalize($relativ, \Normalizer::FORM_D)], is_string(...))) as $schreibweise) {
+            if (false !== $pfad = realpath($wurzel.'/'.$schreibweise)) {
+                break;
+            }
+        }
 
         // realpath löst ".." und Symlinks auf, danach muss der Pfad noch in der Freigabe liegen.
         return false !== $pfad && ($pfad === $wurzel || str_starts_with($pfad, $wurzel.'/')) ? $pfad : null;

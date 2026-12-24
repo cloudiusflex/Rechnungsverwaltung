@@ -25,9 +25,32 @@ final class Jahresuebersicht
         $this->mitRest = $mitRest;
     }
 
-    public function istAbgeschlossen(): bool
+    public function art(): string
     {
-        return $this->jahr < (int) date('Y');
+        return ['Abgeschlossenes', 'Laufendes', 'Künftiges'][($this->jahr <=> (int) date('Y')) + 1];
+    }
+
+    /** @return list<string> was beim Lesen der Zahlen zu beachten ist */
+    public function hinweise(): array
+    {
+        $hinweise = [];
+        if ($n = \count(array_filter($this->rechnungen, static fn (Rechnung $r) => \in_array($r->getZahlungsstatus(), [Zahlungsstatus::Offen, Zahlungsstatus::Teilbezahlt], true)))) {
+            $hinweise[] = (1 === $n ? 'Eine Rechnung ist' : "$n Rechnungen sind").' noch nicht vollständig bezahlt. Als Restbetrag zählt nur, was schon gezahlt wurde.';
+        }
+        if ($n = \count(array_filter($this->rechnungen, static fn (Rechnung $r) => $r->hatLaufendenAntrag()))) {
+            $hinweise[] = 'Für '.(1 === $n ? 'eine Rechnung' : "$n Rechnungen").' läuft noch ein Antrag. Erst mit der Kostenübernahmeerklärung steht fest, welcher Betrag offen bleibt.';
+        }
+        if ($n = \count(array_filter($this->rechnungen, static fn (Rechnung $r) => $r->istInAnderemJahrBezahlt()))) {
+            $hinweise[] = (1 === $n ? 'Eine Rechnung wurde' : "$n Rechnungen wurden").' ganz oder teilweise in einem anderen Jahr bezahlt. Für die Steuer zählt in der Regel das Jahr der Zahlung, bitte prüfen.';
+        }
+        if ($zuViel = array_filter($this->rechnungen, static fn (Rechnung $r) => $r->isUebererstattet())) {
+            $weitere = \count($zuViel) - 5;
+            $hinweise[] = 'Mehr als der Rechnungsbetrag wurde bewilligt bei: '.implode('; ', array_map(static fn (Rechnung $r) => \sprintf(
+                '%s (%s € mehr)', $r->getBezeichnung(), Betrag::schreiben($r->getBewilligt() - $r->betrag),
+            ), \array_slice($zuViel, 0, 5))).($weitere > 0 ? " und $weitere weiteren" : '').'. Bitte die Erstattungen prüfen. Das Mehr mindert die Restbeträge anderer Rechnungen nicht.';
+        }
+
+        return $hinweise;
     }
 
     /** @return array{betrag: int, bezahlt: int, bewilligt: int, eingegangen: int, rest: int} */
@@ -70,11 +93,6 @@ final class Jahresuebersicht
         return $summen;
     }
 
-    public function anzahlNichtBezahlt(): int
-    {
-        return \count(array_filter($this->rechnungen, static fn (Rechnung $r) => \in_array($r->getZahlungsstatus(), [Zahlungsstatus::Offen, Zahlungsstatus::Teilbezahlt], true)));
-    }
-
     /** Teil der Restbeträge, der sich nach den vorliegenden Erklärungen nicht mehr ändert. */
     public function endgueltig(): int
     {
@@ -84,16 +102,6 @@ final class Jahresuebersicht
     public function vorlaeufig(): int
     {
         return $this->summen()['rest'] - $this->endgueltig();
-    }
-
-    public function anzahlLaufend(): int
-    {
-        return \count(array_filter($this->rechnungen, static fn (Rechnung $r) => $r->hatLaufendenAntrag()));
-    }
-
-    public function anzahlAnderesJahr(): int
-    {
-        return \count(array_filter($this->rechnungen, static fn (Rechnung $r) => $r->istInAnderemJahrBezahlt()));
     }
 
     public function stand(Rechnung $r): string
@@ -131,6 +139,7 @@ final class Jahresuebersicht
                     0 => 'abgewiesen',
                     default => Betrag::schreiben($p->erstattungsbetrag).' € bewilligt',
                 }
+                .($antrag->erklaerungsdatum ? ' am '.$antrag->erklaerungsdatum->format('d.m.Y') : '')
                 .($p->bemerkung ? ", {$p->bemerkung}" : '');
         }
         foreach ($r->getVerzichte() as $v) {
@@ -140,7 +149,8 @@ final class Jahresuebersicht
         return implode('; ', $teile);
     }
 
-    public function csv(): string
+    /** @param (\Closure(Rechnung): string)|null $datei wie die Datei einer Rechnung angegeben wird */
+    public function csv(?\Closure $datei = null): string
     {
         $h = fopen('php://temp', 'r+');
         fwrite($h, "\u{FEFF}"); // damit Excel die Umlaute erkennt
@@ -151,7 +161,7 @@ final class Jahresuebersicht
             $zeile([
                 $r->faelligkeit->format('d.m.Y'), $r->zahlungsempfaenger->name, $r->belegart->bezeichnung(), $r->rechnungsnummer ?? '', $r->rechnungsdatum->format('d.m.Y'),
                 $geld($r->betrag), $geld($r->getBezahlt()), $geld($r->getBewilligt()), $geld($r->getEingegangen()), $geld($r->getRestbetrag()),
-                $this->stand($r), $this->zahlungsweg($r), $r->istInAnderemJahrBezahlt() ? 'ja' : '', $this->entscheidungen($r), $r->dateipfad ?? '',
+                $this->stand($r), $this->zahlungsweg($r), $r->istInAnderemJahrBezahlt() ? 'ja' : '', $this->entscheidungen($r), $datei ? $datei($r) : $r->dateipfad ?? '',
             ]);
         }
         $s = $this->summen(true);

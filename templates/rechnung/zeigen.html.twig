@@ -24,7 +24,7 @@
     <dt>Rechnungsdatei</dt><dd>
     {% if rechnung.dateipfad is null %}–
     {% elseif datei_vorhanden(rechnung) %}<a href="{{ path('rechnung_datei', {id: rechnung.id}) }}" target="_blank" rel="noopener">{{ rechnung.dateipfad|sambapfad }}</a>
-    {% else %}{{ rechnung.dateipfad|sambapfad }} <span class="status schlecht">Datei nicht gefunden</span>{% endif %}</dd>
+    {% else %}{{ rechnung.dateipfad|sambapfad }} <span class="status schlecht">{{ freigabe_erreichbar() ? 'Datei nicht gefunden' : 'Freigabe nicht erreichbar' }}</span>{% endif %}</dd>
 </dl>
 
 <div class="kopf"><h2>Zahlungen {{ include('_status.html.twig', {status: rechnung.zahlungsstatus}) }}</h2><a class="knopf" href="{{ path('zahlung_neu', {id: rechnung.id}) }}">Zahlung buchen</a></div>

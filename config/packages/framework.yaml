@@ -3,7 +3,13 @@ framework:
     secret: '%env(APP_SECRET)%'
 
     # Note that the session will be started ONLY if you read or write from it.
-    session: true
+    # Eigener Ordner, weil Debian die Sitzungen im Standardordner nach 24 Minuten Pause löscht.
+    session:
+        handler_id: session.handler.native_file
+        save_path: '%kernel.project_dir%/var/sessions/%kernel.environment%'
+        gc_maxlifetime: 28800
+        gc_probability: 1
+        gc_divisor: 100
 
     #esi: true
     #fragments: true

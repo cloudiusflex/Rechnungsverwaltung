@@ -6,6 +6,7 @@ use App\Enum\Antragsphase;
 use App\Enum\Belegart;
 use App\Enum\Zahlungsstatus;
 use App\Repository\RechnungRepository;
+use App\Validator\Datum;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\DBAL\Types\Types;
@@ -45,16 +46,19 @@ class Rechnung
 
     #[ORM\Column(type: Types::DATE_IMMUTABLE)]
     #[Assert\NotNull]
+    #[Datum]
     public ?\DateTimeImmutable $rechnungsdatum = null;
 
     /** Bestimmt, in welches Kalenderjahr die Rechnung fällt. */
     #[ORM\Column(type: Types::DATE_IMMUTABLE)]
     #[Assert\NotNull]
     #[Assert\GreaterThanOrEqual(propertyPath: 'rechnungsdatum', message: 'Die Fälligkeit darf nicht vor dem Rechnungsdatum liegen.')]
+    #[Datum]
     public ?\DateTimeImmutable $faelligkeit = null;
 
+    /** 0 ist erlaubt, etwa wenn eine Behandlung nach dem Bescheid ganz storniert wird. */
     #[ORM\Column]
-    #[Assert\NotNull, Assert\Positive]
+    #[Assert\NotNull, Assert\PositiveOrZero]
     public ?int $betrag = null;
 
     /** Konto des Zahlungsempfängers. */
@@ -119,6 +123,11 @@ class Rechnung
     public function verzichtBei(Kostentraeger $kostentraeger): ?Verzicht
     {
         return $this->verzichte->findFirst(static fn ($i, Verzicht $v) => $v->getKostentraeger() === $kostentraeger);
+    }
+
+    public function stehtInAntragBei(Kostentraeger $kostentraeger): bool
+    {
+        return $this->positionen->exists(static fn ($i, Antragsposition $p) => $p->getAntrag()->kostentraeger === $kostentraeger);
     }
 
     public function getBezahlt(): int
@@ -207,24 +216,41 @@ class Rechnung
 
     /**
      * Ob der Restbetrag feststeht: voll bezahlt, jeder Antrag hat eine Erklärung (auch Entwürfe zählen als offen),
-     * und bei jedem zuständigen Kostenträger wurde eingereicht oder bewusst verzichtet.
+     * und bei jedem zuständigen Kostenträger wurde eingereicht oder bewusst verzichtet. War am Rechnungstag keiner
+     * zuständig, gibt es nichts abzuwarten. Solange noch gar kein Kostenträger angelegt ist, bleibt alles vorläufig.
      *
-     * @param iterable<Kostentraeger> $alle
+     * @param list<Kostentraeger> $alle
      */
-    public function istEndgueltig(iterable $alle): bool
+    public function istEndgueltig(array $alle): bool
     {
         return $this->getNochZuZahlen() <= 0
-            && (!$this->positionen->isEmpty() || !$this->verzichte->isEmpty())
+            && ([] !== $alle || !$this->positionen->isEmpty() || !$this->verzichte->isEmpty())
             && $this->positionen->forAll(static fn ($i, Antragsposition $p) => null !== $p->getAntrag()->erklaerungsdatum)
             && !$this->nichtEingereichtBei($alle);
     }
 
-    /** Datum der letzten Kostenübernahmeerklärung, null ohne Erklärung. */
+    /** Tag, an dem die Rechnung voll bezahlt war, null solange etwas offen ist. */
+    private function getVollBezahltAm(): ?\DateTimeImmutable
+    {
+        $zahlungen = $this->zahlungen->toArray();
+        usort($zahlungen, static fn (Zahlung $a, Zahlung $b) => $a->datum <=> $b->datum);
+        $summe = 0;
+        foreach ($zahlungen as $zahlung) {
+            if (($summe += (int) $zahlung->betrag) >= $this->betrag) {
+                return $zahlung->datum;
+            }
+        }
+
+        return null;
+    }
+
+    /** Seit wann der Restbetrag feststeht: letzte Kostenübernahmeerklärung oder letzte nötige Zahlung. Null ohne Erklärung oder bei einem Verzicht. */
     public function getStichtag(): ?\DateTimeImmutable
     {
         $daten = array_filter($this->positionen->map(static fn (Antragsposition $p) => $p->getAntrag()->erklaerungsdatum)->toArray());
 
-        return $daten ? max($daten) : null;
+        // Ein Verzicht hat kein Datum. Der Betrag kann also auch erst später festgestanden haben.
+        return $daten && $this->verzichte->isEmpty() ? max([...$daten, $this->getVollBezahltAm()]) : null;
     }
 
     /** Ob ein Teil in einem anderen Kalenderjahr bezahlt wurde als dem der Fälligkeit. */

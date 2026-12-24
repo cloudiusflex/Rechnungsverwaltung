@@ -19,6 +19,7 @@
     </table></div>
     {{ form_row(form.eingangsdatum) }}
     {{ form_row(form.empfaengerkonto) }}
+    {{ form_row(form.erstattungskonto) }}
     <div class="aktionen"><button>Speichern</button><a href="{{ path('antrag', {id: antrag.id}) }}">Abbrechen</a></div>
 {{ form_end(form) }}
 {{ include('_konten.html.twig') }}

@@ -3,13 +3,14 @@
 namespace App\Entity;
 
 use App\Repository\KostentraegerRepository;
+use App\Validator\Datum;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 use Symfony\Component\Validator\Constraints as Assert;
 
 #[ORM\Entity(repositoryClass: KostentraegerRepository::class)]
-#[UniqueEntity(fields: ['bezeichnung'], message: 'Diesen Kostenträger gibt es schon.')]
+#[UniqueEntity(fields: ['bezeichnung'], repositoryMethod: 'findeGleiche', message: 'Diesen Kostenträger gibt es schon.')]
 class Kostentraeger
 {
     #[ORM\Id, ORM\GeneratedValue, ORM\Column]
@@ -26,11 +27,13 @@ class Kostentraeger
 
     /** Zuständig für Rechnungen mit Rechnungsdatum ab hier. Leer: von Anfang an. */
     #[ORM\Column(type: Types::DATE_IMMUTABLE, nullable: true)]
+    #[Datum]
     public ?\DateTimeImmutable $zustaendigAb = null;
 
     /** Zuständig bis einschließlich. Leer: weiterhin. */
     #[ORM\Column(type: Types::DATE_IMMUTABLE, nullable: true)]
     #[Assert\GreaterThanOrEqual(propertyPath: 'zustaendigAb', message: 'Das Ende darf nicht vor dem Beginn liegen.')]
+    #[Datum]
     public ?\DateTimeImmutable $zustaendigBis = null;
 
     public function istZustaendigFuer(Rechnung $rechnung): bool

@@ -4,6 +4,7 @@ namespace App\Controller;
 
 use App\Entity\Antrag;
 use App\Entity\Kostentraeger;
+use App\Entity\Verzicht;
 use App\Form\KostentraegerTyp;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -33,18 +34,20 @@ final class KostentraegerController extends AbstractController
         return $this->formular($request, new Kostentraeger());
     }
 
-    #[Route('/{id<\d+>}/bearbeiten', name: 'kostentraeger_bearbeiten', methods: ['GET', 'POST'])]
+    #[Route('/{id<\d{1,9}>}/bearbeiten', name: 'kostentraeger_bearbeiten', methods: ['GET', 'POST'])]
     public function bearbeiten(Request $request, Kostentraeger $kostentraeger): Response
     {
         return $this->formular($request, $kostentraeger);
     }
 
-    #[Route('/{id<\d+>}/loeschen', name: 'kostentraeger_loeschen', methods: ['POST'])]
+    #[Route('/{id<\d{1,9}>}/loeschen', name: 'kostentraeger_loeschen', methods: ['POST'])]
     #[IsCsrfTokenValid('loeschen')]
     public function loeschen(Kostentraeger $kostentraeger): Response
     {
         if ($this->em->getRepository(Antrag::class)->count(['kostentraeger' => $kostentraeger])) {
             $this->addFlash('fehler', 'Für diesen Kostenträger gibt es Anträge, er kann nicht gelöscht werden.');
+        } elseif ($anzahl = $this->em->getRepository(Verzicht::class)->count(['kostentraeger' => $kostentraeger])) {
+            $this->addFlash('fehler', \sprintf('Für diesen Kostenträger gibt es Vermerke „Wird nicht eingereicht“ (%d). Mit ihm gingen sie verloren, deshalb kann er nicht gelöscht werden. Ist er nicht mehr zuständig, trage bitte „Zuständig bis“ ein.', $anzahl));
         } else {
             $this->em->remove($kostentraeger);
             $this->em->flush();

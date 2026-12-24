@@ -9,16 +9,18 @@
 </nav>
 {% endif %}
 {% if wahl and rechnungen %}<p>Zusammen {{ rechnungen|reduce((summe, r) => summe + r.betrag, 0)|euro }}. <a href="{{ path('antrag_neu', {kostentraeger: wahl.id}) }}">Antrag bei {{ wahl.bezeichnung }} anlegen</a></p>{% endif %}
+{% if not freigabe_erreichbar() %}<p class="meldung hinweis">Die Rechnungsfreigabe ist auf dem Server gerade nicht erreichbar. Die Dateien lassen sich deshalb nicht öffnen.</p>{% endif %}
 {% if rechnungen %}
 <input type="search" data-filter="#liste" placeholder="Liste filtern" aria-label="Liste filtern">
+<p data-leer hidden>Keine passende Rechnung.</p>
 <div class="tabelle"><table>
     <thead><tr><th>Fällig</th><th>Zahlungsempfänger</th><th>Nummer</th><th class="zahl">Betrag</th><th>Zahlung</th><th class="zahl">Bewilligt</th><th class="zahl">Restbetrag</th><th>Eingereicht bei</th><th>Datei</th></tr></thead>
     <tbody id="liste">
     {% for r in rechnungen %}
-        <tr><td>{{ r.faelligkeit|date('d.m.Y') }}</td><td><a href="{{ path('rechnung', {id: r.id}) }}">{{ r.zahlungsempfaenger.name }}</a></td><td>{{ r.rechnungsnummer ?? r.belegart.bezeichnung }}</td><td class="zahl">{{ r.betrag|euro }}</td>
+        <tr><td>{{ r.faelligkeit|date('d.m.Y') }}</td><td><a href="{{ path('rechnung', {id: r.id}) }}">{{ r.zahlungsempfaenger.name }}</a></td><td class="nummer">{{ r.rechnungsnummer ?? r.belegart.bezeichnung }} <small>vom {{ r.rechnungsdatum|date('d.m.Y') }}</small></td><td class="zahl">{{ r.betrag|euro }}</td>
         <td>{{ include('_status.html.twig', {status: r.zahlungsstatus}) }}</td><td class="zahl">{{ r.bewilligt|euro }}</td><td class="zahl">{{ r.restbetrag|euro }}</td>
         <td>{% for p in r.positionen %}<a href="{{ path('antrag', {id: p.antrag.id}) }}">{{ p.antrag.kostentraeger.bezeichnung }}</a> ({{ p.antrag.phase.bezeichnung }}){{ loop.last ? '' : ', ' }}{% else %}–{% endfor %}</td>
-        <td>{% if r.dateipfad is null %}–{% elseif datei_vorhanden(r) %}<a href="{{ path('rechnung_datei', {id: r.id}) }}" target="_blank" rel="noopener">Öffnen</a>{% else %}<span class="status schlecht">Fehlt</span>{% endif %}</td></tr>
+        <td>{% if r.dateipfad is null %}–{% elseif not freigabe_erreichbar() %}?{% elseif datei_vorhanden(r) %}<a href="{{ path('rechnung_datei', {id: r.id}) }}" target="_blank" rel="noopener">Öffnen</a>{% else %}<span class="status schlecht">Fehlt</span>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
 </table></div>
