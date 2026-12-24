@@ -37,6 +37,11 @@ class Antragsposition
         $this->rechnung = $rechnung;
     }
 
+    public function isUebererstattet(): bool
+    {
+        return $this->erstattungsbetrag > $this->rechnung->betrag;
+    }
+
     /** Entscheidung des Kostenträgers für diese Rechnung, null ohne Erklärung. */
     public function getEntscheidung(): ?string
     {

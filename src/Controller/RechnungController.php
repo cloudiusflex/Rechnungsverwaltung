@@ -61,7 +61,7 @@ final class RechnungController extends AbstractController
         return $this->formular($request, new Rechnung());
     }
 
-    #[Route('/{id<\d+>}', name: 'rechnung', methods: ['GET'])]
+    #[Route('/{id<\d{1,9}>}', name: 'rechnung', methods: ['GET'])]
     public function zeigen(Rechnung $rechnung): Response
     {
         $alle = $this->kostentraeger->findeAlle();
@@ -73,13 +73,13 @@ final class RechnungController extends AbstractController
         ]);
     }
 
-    #[Route('/{id<\d+>}/bearbeiten', name: 'rechnung_bearbeiten', methods: ['GET', 'POST'])]
+    #[Route('/{id<\d{1,9}>}/bearbeiten', name: 'rechnung_bearbeiten', methods: ['GET', 'POST'])]
     public function bearbeiten(Request $request, Rechnung $rechnung): Response
     {
         return $this->formular($request, $rechnung);
     }
 
-    #[Route('/{id<\d+>}/loeschen', name: 'rechnung_loeschen', methods: ['POST'])]
+    #[Route('/{id<\d{1,9}>}/loeschen', name: 'rechnung_loeschen', methods: ['POST'])]
     #[IsCsrfTokenValid('loeschen')]
     public function loeschen(Rechnung $rechnung): Response
     {
@@ -96,7 +96,7 @@ final class RechnungController extends AbstractController
     }
 
     /** Hält fest, dass die Rechnung bei einem Kostenträger bewusst nicht eingereicht wird. */
-    #[Route('/{id<\d+>}/verzicht/{kostentraeger<\d+>}', name: 'verzicht', methods: ['POST'])]
+    #[Route('/{id<\d{1,9}>}/verzicht/{kostentraeger<\d{1,9}>}', name: 'verzicht', methods: ['POST'])]
     #[IsCsrfTokenValid('verzicht')]
     public function verzicht(Request $request, Rechnung $rechnung, #[MapEntity(id: 'kostentraeger')] Kostentraeger $kostentraeger): Response
     {
@@ -111,7 +111,7 @@ final class RechnungController extends AbstractController
         return $this->redirectToRoute('rechnung', ['id' => $rechnung->getId()]);
     }
 
-    #[Route('/verzicht/{id<\d+>}/loeschen', name: 'verzicht_loeschen', methods: ['POST'])]
+    #[Route('/verzicht/{id<\d{1,9}>}/loeschen', name: 'verzicht_loeschen', methods: ['POST'])]
     #[IsCsrfTokenValid('loeschen')]
     public function verzichtLoeschen(Verzicht $verzicht): Response
     {
@@ -122,7 +122,7 @@ final class RechnungController extends AbstractController
         return $this->redirectToRoute('rechnung', ['id' => $verzicht->getRechnung()->getId()]);
     }
 
-    #[Route('/{id<\d+>}/datei', name: 'rechnung_datei', methods: ['GET'])]
+    #[Route('/{id<\d{1,9}>}/datei', name: 'rechnung_datei', methods: ['GET'])]
     public function datei(Rechnung $rechnung, Rechnungsablage $ablage): Response
     {
         $pfad = null === $rechnung->dateipfad ? null : $ablage->finde($rechnung->dateipfad);
@@ -135,17 +135,17 @@ final class RechnungController extends AbstractController
             'Content-Type' => $typ ?? 'application/octet-stream',
             'X-Content-Type-Options' => 'nosniff',
         ], false);
-        $name = str_replace(['/', '\\', '%'], '_', basename($pfad));
+        $name = str_replace('\\', '_', basename($pfad));
         $antwort->setContentDisposition(
             $typ ? HeaderUtils::DISPOSITION_INLINE : HeaderUtils::DISPOSITION_ATTACHMENT,
             $name,
-            preg_replace('/[^\x20-\x7e]/', '_', $name),
+            preg_replace('/[^\x20-\x7e]|%/', '_', $name),
         );
 
         return $antwort;
     }
 
-    #[Route('/{id<\d+>}/zahlungen/neu', name: 'zahlung_neu', methods: ['GET', 'POST'])]
+    #[Route('/{id<\d{1,9}>}/zahlungen/neu', name: 'zahlung_neu', methods: ['GET', 'POST'])]
     public function zahlungNeu(Request $request, Rechnung $rechnung): Response
     {
         $zahlung = new Zahlung($rechnung);
@@ -155,13 +155,13 @@ final class RechnungController extends AbstractController
         return $this->zahlungFormular($request, $zahlung);
     }
 
-    #[Route('/zahlungen/{id<\d+>}/bearbeiten', name: 'zahlung_bearbeiten', methods: ['GET', 'POST'])]
+    #[Route('/zahlungen/{id<\d{1,9}>}/bearbeiten', name: 'zahlung_bearbeiten', methods: ['GET', 'POST'])]
     public function zahlungBearbeiten(Request $request, Zahlung $zahlung): Response
     {
         return $this->zahlungFormular($request, $zahlung);
     }
 
-    #[Route('/zahlungen/{id<\d+>}/loeschen', name: 'zahlung_loeschen', methods: ['POST'])]
+    #[Route('/zahlungen/{id<\d{1,9}>}/loeschen', name: 'zahlung_loeschen', methods: ['POST'])]
     #[IsCsrfTokenValid('loeschen')]
     public function zahlungLoeschen(Zahlung $zahlung): Response
     {
@@ -174,11 +174,15 @@ final class RechnungController extends AbstractController
 
     private function formular(Request $request, Rechnung $rechnung): Response
     {
+        $alterPfad = $rechnung->dateipfad;
         $form = $this->createForm(RechnungTyp::class, $rechnung)->handleRequest($request);
         if ($form->isSubmitted() && $form->isValid()) {
             $this->em->persist($rechnung);
             $this->em->flush();
             $this->addFlash('erfolg', 'Rechnung gespeichert.');
+            if (null !== $rechnung->dateipfad && $alterPfad !== $rechnung->dateipfad && $this->rechnungen->count(['dateipfad' => $rechnung->dateipfad]) > 1) {
+                $this->addFlash('hinweis', 'Dieselbe Datei ist schon mit einer anderen Rechnung verknüpft. Bitte prüfen, ob der Beleg doppelt erfasst ist.');
+            }
 
             return $this->redirectToRoute('rechnung', ['id' => $rechnung->getId()]);
         }

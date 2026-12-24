@@ -27,6 +27,7 @@ final class AppExtension extends AbstractExtension
     public function getFunctions(): array
     {
         return [
+            new TwigFunction('freigabe_erreichbar', $this->ablage->istErreichbar(...)),
             new TwigFunction('datei_vorhanden', fn (Rechnung $r) => null !== $r->dateipfad && null !== $this->ablage->finde($r->dateipfad)),
         ];
     }

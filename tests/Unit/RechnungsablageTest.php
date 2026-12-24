@@ -35,6 +35,7 @@ final class RechnungsablageTest extends TestCase
     #[TestWith(['"\\\\NAS\\Rechnungen\\2026\\Müller.pdf"'])]
     #[TestWith(['//nas/rechnungen/2026/Müller.pdf'])]
     #[TestWith(['smb://nas/rechnungen/2026/Müller.pdf'])]
+    #[TestWith(['smb://nas/rechnungen/2026/M%C3%BCller.pdf'])]
     #[TestWith(['2026/Müller.pdf'])]
     public function testSchreibweisenDesPfads(string $eingabe): void
     {
@@ -55,6 +56,7 @@ final class RechnungsablageTest extends TestCase
     public function testBleibtInDerFreigabe(): void
     {
         self::assertNotNull($this->ablage->finde('2026/Müller.pdf'));
+        self::assertNotNull($this->ablage->finde("2026/Mu\u{308}ller.pdf"), 'Umlaut in der Schreibweise des Mac');
         self::assertNull($this->ablage->finde('../geheim.pdf'));
         self::assertNull($this->ablage->finde('link.pdf'));
         self::assertNull($this->ablage->inhalt('..'));

@@ -3,6 +3,7 @@
 namespace App\Entity;
 
 use App\Enum\Zahlungsart;
+use App\Validator\Datum;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -19,6 +20,7 @@ class Zahlung
 
     #[ORM\Column(type: Types::DATE_IMMUTABLE)]
     #[Assert\NotNull]
+    #[Datum]
     public ?\DateTimeImmutable $datum = null;
 
     #[ORM\Column]

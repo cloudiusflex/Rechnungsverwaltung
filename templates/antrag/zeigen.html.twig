@@ -14,9 +14,12 @@
 <dl class="kennzahlen">
     <div><dt>Rechnungssumme</dt><dd>{{ antrag.rechnungssumme|euro }}</dd></div>
     <div><dt>Erstattung</dt><dd>{{ antrag.erklaerungsdatum ? antrag.erstattungssumme|euro : '–' }}</dd></div>
-    <div class="wichtig"><dt>Von diesem Kostenträger nicht übernommen</dt><dd>{{ antrag.nichtUebernommen|euro }}</dd></div>
+    <div class="wichtig"><dt>In diesem Antrag nicht übernommen</dt><dd>{{ antrag.nichtUebernommen|euro }}</dd></div>
 </dl>
+{% for p in antrag.positionen|filter(p => p.uebererstattet) %}<p class="meldung hinweis">{{ p.rechnung.bezeichnung }}: Die Erstattung von {{ p.erstattungsbetrag|euro }} ist höher als der Rechnungsbetrag von {{ p.rechnung.betrag|euro }}. Bitte prüfen.</p>{% endfor %}
+{% if antrag.phase.value == 'abgelehnt' and antrag.eingangsdatum %}<p class="meldung hinweis">Es wird nichts erstattet, aber ein Geldeingang am {{ antrag.eingangsdatum|date('d.m.Y') }} ist noch eingetragen. Wurde das Geld zurückgefordert, bitte das Datum in der Erklärung leeren.</p>{% endif %}
 {% if form %}
+{{ form_errors(form) }}
 {{ form_start(form, {attr: {class: 'filter naechster'}}) }}
     {% for feld in form.children|filter(f => 'hidden' not in f.vars.block_prefixes) %}<div>{{ form_label(feld) }}{{ form_widget(feld) }}{{ form_errors(feld) }}</div>{% endfor %}
     <button>{{ antrag.datum ? 'Zahlungseingang eintragen' : 'Als eingereicht eintragen' }}</button>
@@ -25,7 +28,7 @@
 {% endif %}
 <dl class="daten">
     <dt>Bearbeitungsnummer</dt><dd>{{ antrag.bearbeitungsnummer ?? '–' }}</dd>
-    <dt>Erstattet von Konto</dt><dd>{{ antrag.kostentraeger.kontonummer|iban }}</dd>
+    <dt>Erstattet von Konto</dt><dd>{{ (antrag.erklaerungsdatum ? antrag.erstattungskonto : antrag.kostentraeger.kontonummer)|iban }}</dd>
     {% if antrag.erklaerungsdatum %}
     <dt>Erklärung vom</dt><dd>{{ antrag.erklaerungsdatum|date('d.m.Y') }}</dd>
     <dt>Geld eingegangen am</dt><dd>{{ antrag.eingangsdatum ? antrag.eingangsdatum|date('d.m.Y') : '–' }}</dd>
@@ -36,7 +39,7 @@
 <div class="tabelle"><table>
     <thead><tr><th>Zahlungsempfänger</th><th>Nummer</th><th class="zahl">Rechnungsbetrag</th><th class="zahl">Erstattung</th><th>Entscheidung</th><th>Bemerkung</th></tr></thead>
     <tbody>{% for p in antrag.positionen %}
-        <tr><td><a href="{{ path('rechnung', {id: p.rechnung.id}) }}">{{ p.rechnung.zahlungsempfaenger.name }}</a></td><td>{{ p.rechnung.rechnungsnummer ?? p.rechnung.belegart.bezeichnung }}</td><td class="zahl">{{ p.rechnung.betrag|euro }}</td><td class="zahl">{{ p.erstattungsbetrag|euro }}</td><td>{{ p.entscheidung ?? "–" }}</td><td>{{ p.bemerkung }}</td></tr>
+        <tr><td><a href="{{ path('rechnung', {id: p.rechnung.id}) }}">{{ p.rechnung.zahlungsempfaenger.name }}</a></td><td class="nummer">{{ p.rechnung.rechnungsnummer ?? p.rechnung.belegart.bezeichnung }} <small>vom {{ p.rechnung.rechnungsdatum|date('d.m.Y') }}</small></td><td class="zahl">{{ p.rechnung.betrag|euro }}</td><td class="zahl">{{ p.erstattungsbetrag|euro }}</td><td>{{ p.entscheidung ?? "–" }}</td><td>{{ p.bemerkung }}</td></tr>
     {% endfor %}</tbody>
     {% if antrag.erklaerungsdatum %}<tfoot><tr><th colspan="3">Gesamtsumme der Überweisung</th><td class="zahl">{{ antrag.erstattungssumme|euro }}</td><td colspan="2"></td></tr></tfoot>{% endif %}
 </table></div>

@@ -7,6 +7,7 @@ th, td { padding: 4pt; border-bottom: .5pt solid #999; text-align: left; vertica
 .zahl { text-align: right; white-space: nowrap; }
 .kopf td { border-bottom: 0; padding-bottom: 1pt; } .details td { font-size: 8pt; color: #333; padding-top: 0; }
 .kopf { page-break-after: avoid; } .summe { page-break-before: avoid; }
+.liste .summe th { font-size: 8pt; } .liste + .liste { page-break-before: always; } .liste { table-layout: fixed; } .liste td { overflow-wrap: anywhere; } .liste .datum, .liste .zahl { overflow-wrap: normal; white-space: nowrap; }
 </style></head><body>
 {% set t = uebersicht.summen(true) %}
 <h1>Nicht erstattete Restbeträge {{ uebersicht.jahr }}</h1>
@@ -14,19 +15,24 @@ th, td { padding: 4pt; border-bottom: .5pt solid #999; text-align: left; vertica
 <p>Davon endgültig: {{ uebersicht.endgueltig|euro }}. Vorläufig: {{ uebersicht.vorlaeufig|euro }}.</p>
 {% set s = uebersicht.summen %}
 <p>Alle Rechnungen des Jahrs: {{ uebersicht.rechnungen|length }} Stück, gezahlt {{ s.bezahlt|euro }}, bewilligt {{ s.bewilligt|euro }}, nicht erstattet {{ s.rest|euro }}.</p>
+{% for hinweis in uebersicht.hinweise %}<p>Hinweis: {{ hinweis }}</p>{% endfor %}
 {% if uebersicht.jeKostentraeger %}<table>
     <thead><tr><th>Kostenträger</th><th class="zahl">Rechnungen</th><th class="zahl">Bewilligt</th><th class="zahl">Eingegangen</th></tr></thead>
     <tbody>{% for name, k in uebersicht.jeKostentraeger %}<tr><td>{{ name }}</td><td class="zahl">{{ k.rechnungen }}</td><td class="zahl">{{ k.bewilligt|euro }}</td><td class="zahl">{{ k.eingegangen|euro }}</td></tr>{% endfor %}</tbody>
 </table>{% endif %}
-<table>
-<thead><tr><th>Nr.</th><th>Fällig</th><th>Zahlungsempfänger</th><th>Nummer</th><th>Rechnungsdatum</th><th class="zahl">Rechnung</th><th class="zahl">Gezahlt</th><th class="zahl">Bewilligt</th><th class="zahl">Restbetrag</th><th>Stand</th></tr></thead>
+{# Dompdf braucht für eine einzige lange Tabelle ein Vielfaches an Speicher und Zeit, deshalb beginnt sie alle 20 Rechnungen auf einer Seite neu. #}
+{% for teil in uebersicht.mitRest|batch(20) %}
+{% set beginn = loop.index0 * 20 %}
+<table class="liste">
+<thead><tr><th style="width: 4%">Nr.</th><th style="width: 8%">Fällig</th><th style="width: 16%">Zahlungsempfänger</th><th style="width: 12%">Nummer</th><th style="width: 8%">Rechnung vom</th><th class="zahl" style="width: 10%">Rechnung</th><th class="zahl" style="width: 10%">Gezahlt</th><th class="zahl" style="width: 10%">Bewilligt</th><th class="zahl" style="width: 10%">Restbetrag</th><th style="width: 12%">Stand</th></tr></thead>
 <tbody>
-{% for r in uebersicht.mitRest %}
-<tr class="kopf"><td>{{ loop.index }}</td><td>{{ r.faelligkeit|date('d.m.Y') }}</td><td>{{ r.zahlungsempfaenger.name }}</td><td>{{ r.rechnungsnummer ?? r.belegart.bezeichnung }}</td><td>{{ r.rechnungsdatum|date('d.m.Y') }}</td><td class="zahl">{{ r.betrag|euro }}</td><td class="zahl">{{ r.bezahlt|euro }}</td><td class="zahl">{{ r.bewilligt|euro }}</td><td class="zahl">{{ r.restbetrag|euro }}</td><td>{{ uebersicht.stand(r) }}</td></tr>
+{% for r in teil %}
+<tr class="kopf"><td>{{ beginn + loop.index }}</td><td class="datum">{{ r.faelligkeit|date('d.m.Y') }}</td><td>{{ r.zahlungsempfaenger.name }}</td><td>{{ r.rechnungsnummer ?? r.belegart.bezeichnung }}</td><td class="datum">{{ r.rechnungsdatum|date('d.m.Y') }}</td><td class="zahl">{{ r.betrag|euro }}</td><td class="zahl">{{ r.bezahlt|euro }}</td><td class="zahl">{{ r.bewilligt|euro }}</td><td class="zahl">{{ r.restbetrag|euro }}</td><td>{{ uebersicht.stand(r) }}</td></tr>
 <tr class="details"><td></td><td colspan="9">Bezahlt: {{ uebersicht.zahlungsweg(r) }}{% if r.istInAnderemJahrBezahlt %} <strong>In anderem Jahr als der Fälligkeit bezahlt.</strong>{% endif %}
 {% if uebersicht.entscheidungen(r) %}<br>{{ uebersicht.entscheidungen(r) }}{% endif %}
-<br>Datei: {{ r.dateipfad ? r.dateipfad|sambapfad : 'nicht verknüpft' }}{% if r.dateipfad and not datei_vorhanden(r) %} (nicht gefunden){% endif %}</td></tr>
-{% else %}<tr><td colspan="10">Keine Restbeträge.</td></tr>{% endfor %}
-<tr class="summe"><th colspan="5">Summe</th><th class="zahl">{{ t.betrag|euro }}</th><th class="zahl">{{ t.bezahlt|euro }}</th><th class="zahl">{{ t.bewilligt|euro }}</th><th class="zahl">{{ t.rest|euro }}</th><th></th></tr>
+<br>Datei: {{ r.dateipfad ? r.dateipfad|sambapfad : 'nicht verknüpft' }}{% if r.dateipfad and freigabe_erreichbar() and not datei_vorhanden(r) %} (nicht gefunden){% endif %}</td></tr>
+{% endfor %}
+{% if loop.last %}<tr class="summe"><th colspan="5">Summe</th><th class="zahl">{{ t.betrag|euro }}</th><th class="zahl">{{ t.bezahlt|euro }}</th><th class="zahl">{{ t.bewilligt|euro }}</th><th class="zahl">{{ t.rest|euro }}</th><th></th></tr>{% endif %}
 </tbody></table>
+{% else %}<p>Keine Restbeträge.</p>{% endfor %}
 </body></html>
