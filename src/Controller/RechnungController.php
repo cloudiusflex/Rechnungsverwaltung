@@ -4,12 +4,15 @@ namespace App\Controller;
 
 use App\Entity\Kostentraeger;
 use App\Entity\Rechnung;
+use App\Entity\Verzicht;
 use App\Entity\Zahlung;
 use App\Form\RechnungTyp;
 use App\Form\ZahlungTyp;
+use App\Repository\KostentraegerRepository;
 use App\Repository\RechnungRepository;
 use App\Service\Rechnungsablage;
 use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Bridge\Doctrine\Attribute\MapEntity;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\HeaderUtils;
@@ -30,14 +33,26 @@ final class RechnungController extends AbstractController
         'webp' => 'image/webp',
     ];
 
-    public function __construct(private readonly EntityManagerInterface $em, private readonly RechnungRepository $rechnungen)
+    public function __construct(private readonly EntityManagerInterface $em, private readonly RechnungRepository $rechnungen, private readonly KostentraegerRepository $kostentraeger)
     {
     }
 
     #[Route('', name: 'rechnungen', methods: ['GET'])]
-    public function liste(): Response
+    public function liste(Request $request): Response
     {
-        return $this->render('rechnung/liste.html.twig', ['rechnungen' => $this->rechnungen->findeFuerJahr()]);
+        $alle = $this->rechnungen->findeFuerJahr();
+        $offen = [];
+        foreach ($this->kostentraeger->findeAlle() as $k) {
+            $offen[$k->getId()] = ['kostentraeger' => $k, 'rechnungen' => array_filter($alle, static fn (Rechnung $r) => [] !== $r->nichtEingereichtBei([$k]))];
+        }
+        $wahl = $offen[$request->query->getInt('offen')] ?? null;
+
+        return $this->render('rechnung/liste.html.twig', [
+            'rechnungen' => $wahl['rechnungen'] ?? $alle,
+            'gesamt' => \count($alle),
+            'offen' => $offen,
+            'wahl' => $wahl['kostentraeger'] ?? null,
+        ]);
     }
 
     #[Route('/neu', name: 'rechnung_neu', methods: ['GET', 'POST'])]
@@ -49,9 +64,12 @@ final class RechnungController extends AbstractController
     #[Route('/{id<\d+>}', name: 'rechnung', methods: ['GET'])]
     public function zeigen(Rechnung $rechnung): Response
     {
+        $alle = $this->kostentraeger->findeAlle();
+
         return $this->render('rechnung/zeigen.html.twig', [
             'rechnung' => $rechnung,
-            'kostentraeger' => $this->em->getRepository(Kostentraeger::class)->findBy([], ['bezeichnung' => 'ASC']),
+            'endgueltig' => $rechnung->istEndgueltig($alle),
+            'fehlend' => $rechnung->nichtEingereichtBei($alle),
         ]);
     }
 
@@ -75,6 +93,33 @@ final class RechnungController extends AbstractController
         $this->addFlash('erfolg', 'Rechnung gelöscht. Die Datei in der Freigabe ist unverändert.');
 
         return $this->redirectToRoute('rechnungen');
+    }
+
+    /** Hält fest, dass die Rechnung bei einem Kostenträger bewusst nicht eingereicht wird. */
+    #[Route('/{id<\d+>}/verzicht/{kostentraeger<\d+>}', name: 'verzicht', methods: ['POST'])]
+    #[IsCsrfTokenValid('verzicht')]
+    public function verzicht(Request $request, Rechnung $rechnung, #[MapEntity(id: 'kostentraeger')] Kostentraeger $kostentraeger): Response
+    {
+        if ($rechnung->nichtEingereichtBei([$kostentraeger])) {
+            $verzicht = new Verzicht($rechnung, $kostentraeger);
+            $verzicht->grund = mb_substr(trim($request->getPayload()->getString('grund')), 0, 200) ?: null;
+            $rechnung->getVerzichte()->add($verzicht);
+            $this->em->flush();
+            $this->addFlash('erfolg', \sprintf('Vermerkt: Die Rechnung wird bei %s nicht eingereicht.', $kostentraeger->bezeichnung));
+        }
+
+        return $this->redirectToRoute('rechnung', ['id' => $rechnung->getId()]);
+    }
+
+    #[Route('/verzicht/{id<\d+>}/loeschen', name: 'verzicht_loeschen', methods: ['POST'])]
+    #[IsCsrfTokenValid('loeschen')]
+    public function verzichtLoeschen(Verzicht $verzicht): Response
+    {
+        $this->em->remove($verzicht);
+        $this->em->flush();
+        $this->addFlash('erfolg', 'Vermerk entfernt.');
+
+        return $this->redirectToRoute('rechnung', ['id' => $verzicht->getRechnung()->getId()]);
     }
 
     #[Route('/{id<\d+>}/datei', name: 'rechnung_datei', methods: ['GET'])]

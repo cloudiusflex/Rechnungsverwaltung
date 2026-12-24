@@ -85,3 +85,31 @@ empfaenger?.addEventListener('change', () => {
         if (!feld.value || feld.value === feld.dataset.vorschlag) feld.value = feld.dataset.vorschlag = treffer?.dataset[name] ?? '';
     }
 });
+
+// Rechnungen für einen Antrag auswählen: zeigt, was beim gewählten Kostenträger noch nicht eingereicht ist.
+// Angekreuzte Rechnungen bleiben immer sichtbar, weil sie mitgespeichert werden.
+const suche = document.querySelector('[data-auswahl]');
+if (suche) {
+    const zeilen = [...document.querySelectorAll(`${suche.dataset.auswahl} label`)];
+    const traeger = document.getElementById(suche.dataset.kostentraeger);
+    const alle = document.querySelector('[data-alle]');
+    const zeigen = () => {
+        const text = suche.value.trim().toLowerCase();
+        let anzahl = 0, cent = 0, sichtbar = 0;
+        for (const zeile of zeilen) {
+            const kreuz = zeile.querySelector('input');
+            const erledigt = traeger.value !== '' && kreuz.dataset.erledigt.split(' ').includes(traeger.value);
+            zeile.querySelector('em').hidden = !erledigt;
+            zeile.hidden = !kreuz.checked && ((erledigt && !alle.checked) || !zeile.textContent.toLowerCase().includes(text));
+            if (!zeile.hidden) sichtbar++;
+            if (kreuz.checked) { anzahl++; cent += Number(kreuz.dataset.cent); }
+        }
+        document.querySelector('[data-leer]').hidden = sichtbar > 0;
+        const euro = (cent / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+        document.querySelector('[data-auswahlsumme]').textContent = `${anzahl} ausgewählt, zusammen ${euro}`;
+    };
+    suche.addEventListener('input', zeigen);
+    suche.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+    for (const feld of [traeger, alle, ...zeilen.map((z) => z.querySelector('input'))]) feld.addEventListener('change', zeigen);
+    zeigen();
+}

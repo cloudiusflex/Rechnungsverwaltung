@@ -2,11 +2,13 @@
 
 namespace App\Entity;
 
+use App\Repository\KostentraegerRepository;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 use Symfony\Component\Validator\Constraints as Assert;
 
-#[ORM\Entity]
+#[ORM\Entity(repositoryClass: KostentraegerRepository::class)]
 #[UniqueEntity(fields: ['bezeichnung'], message: 'Diesen Kostenträger gibt es schon.')]
 class Kostentraeger
 {
@@ -21,6 +23,21 @@ class Kostentraeger
     #[ORM\Column(length: 34, nullable: true)]
     #[Assert\Iban]
     public ?string $kontonummer = null;
+
+    /** Zuständig für Rechnungen mit Rechnungsdatum ab hier. Leer: von Anfang an. */
+    #[ORM\Column(type: Types::DATE_IMMUTABLE, nullable: true)]
+    public ?\DateTimeImmutable $zustaendigAb = null;
+
+    /** Zuständig bis einschließlich. Leer: weiterhin. */
+    #[ORM\Column(type: Types::DATE_IMMUTABLE, nullable: true)]
+    #[Assert\GreaterThanOrEqual(propertyPath: 'zustaendigAb', message: 'Das Ende darf nicht vor dem Beginn liegen.')]
+    public ?\DateTimeImmutable $zustaendigBis = null;
+
+    public function istZustaendigFuer(Rechnung $rechnung): bool
+    {
+        return (!$this->zustaendigAb || $rechnung->rechnungsdatum >= $this->zustaendigAb)
+            && (!$this->zustaendigBis || $rechnung->rechnungsdatum <= $this->zustaendigBis);
+    }
 
     public function getId(): ?int
     {

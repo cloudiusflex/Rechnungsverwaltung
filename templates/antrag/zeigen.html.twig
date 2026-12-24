@@ -5,6 +5,7 @@
     <h1>{{ block('title') }} {{ include('_phase.html.twig', {phase: antrag.phase}) }}</h1>
     <div class="aktionen">
         {% if antrag.datum %}<a class="knopf" href="{{ path('antrag_erklaerung', {id: antrag.id}) }}">{{ antrag.erklaerungsdatum ? 'Erklärung oder Zahlungseingang ändern' : 'Kostenübernahmeerklärung erfassen' }}</a>{% endif %}
+        <a class="knopf zweit" href="{{ path('antrag_neu', {vorlage: antrag.id}) }}">Für anderen Kostenträger übernehmen</a>
         <a class="knopf zweit" href="{{ path('antrag_bearbeiten', {id: antrag.id}) }}">Bearbeiten</a>
         {% if antrag.erklaerungsdatum %}{{ include('_loeschen.html.twig', {ziel: path('antrag_erklaerung_verwerfen', {id: antrag.id}), frage: 'Erklärung mit allen Erstattungsbeträgen entfernen?', text: 'Erklärung entfernen'}) }}
         {% else %}{{ include('_loeschen.html.twig', {ziel: path('antrag_loeschen', {id: antrag.id}), frage: 'Diesen Antrag löschen?'}) }}{% endif %}
@@ -15,6 +16,13 @@
     <div><dt>Erstattung</dt><dd>{{ antrag.erklaerungsdatum ? antrag.erstattungssumme|euro : '–' }}</dd></div>
     <div class="wichtig"><dt>Von diesem Kostenträger nicht übernommen</dt><dd>{{ antrag.nichtUebernommen|euro }}</dd></div>
 </dl>
+{% if form %}
+{{ form_start(form, {attr: {class: 'filter naechster'}}) }}
+    {% for feld in form.children|filter(f => 'hidden' not in f.vars.block_prefixes) %}<div>{{ form_label(feld) }}{{ form_widget(feld) }}{{ form_errors(feld) }}</div>{% endfor %}
+    <button>{{ antrag.datum ? 'Zahlungseingang eintragen' : 'Als eingereicht eintragen' }}</button>
+{{ form_end(form) }}
+{{ include('_konten.html.twig') }}
+{% endif %}
 <dl class="daten">
     <dt>Bearbeitungsnummer</dt><dd>{{ antrag.bearbeitungsnummer ?? '–' }}</dd>
     <dt>Erstattet von Konto</dt><dd>{{ antrag.kostentraeger.kontonummer|iban }}</dd>

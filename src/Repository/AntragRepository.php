@@ -14,6 +14,15 @@ class AntragRepository extends ServiceEntityRepository
         parent::__construct($registry, Antrag::class);
     }
 
+    /** Konto der letzten eingegangenen Erstattung als Vorschlag. */
+    public function letztesEmpfaengerkonto(): ?string
+    {
+        return $this->createQueryBuilder('a')->select('a.empfaengerkonto')
+            ->where('a.empfaengerkonto IS NOT NULL AND a.eingangsdatum IS NOT NULL')
+            ->orderBy('a.eingangsdatum', 'DESC')->addOrderBy('a.id', 'DESC')
+            ->setMaxResults(1)->getQuery()->getOneOrNullResult()['empfaengerkonto'] ?? null;
+    }
+
     /** @return list<Antrag> Entwürfe zuerst, dann nach Einreichung absteigend */
     public function findeAlle(): array
     {

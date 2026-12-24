@@ -81,10 +81,16 @@ class Rechnung
     #[ORM\OrderBy(['id' => 'ASC'])]
     private Collection $positionen;
 
+    /** @var Collection<int, Verzicht> */
+    #[ORM\OneToMany(targetEntity: Verzicht::class, mappedBy: 'rechnung', cascade: ['persist', 'remove'], orphanRemoval: true)]
+    #[ORM\OrderBy(['id' => 'ASC'])]
+    private Collection $verzichte;
+
     public function __construct()
     {
         $this->zahlungen = new ArrayCollection();
         $this->positionen = new ArrayCollection();
+        $this->verzichte = new ArrayCollection();
     }
 
     public function getId(): ?int
@@ -102,6 +108,17 @@ class Rechnung
     public function getPositionen(): Collection
     {
         return $this->positionen;
+    }
+
+    /** @return Collection<int, Verzicht> */
+    public function getVerzichte(): Collection
+    {
+        return $this->verzichte;
+    }
+
+    public function verzichtBei(Kostentraeger $kostentraeger): ?Verzicht
+    {
+        return $this->verzichte->findFirst(static fn ($i, Verzicht $v) => $v->getKostentraeger() === $kostentraeger);
     }
 
     public function getBezahlt(): int
@@ -147,10 +164,10 @@ class Rechnung
             ->map(static fn (Antragsposition $p) => (int) $p->erstattungsbetrag)->toArray());
     }
 
-    /** Vom Anwender gezahlt und von keinem Kostenträger übernommen. */
+    /** Vom Anwender gezahlt und von keinem Kostenträger übernommen. Zu viel Gezahltes zählt nicht mit. */
     public function getRestbetrag(): int
     {
-        return max(0, $this->getBezahlt() - $this->getBewilligt());
+        return max(0, min($this->getBezahlt(), (int) $this->betrag) - $this->getBewilligt());
     }
 
     public function isUebererstattet(): bool
@@ -165,16 +182,54 @@ class Rechnung
     }
 
     /**
-     * Datum der letzten Kostenübernahmeerklärung, ab dem der Restbetrag feststeht.
-     * Null, solange er vorläufig ist: nicht eingereicht, eine Erklärung fehlt oder die Rechnung ist nicht voll bezahlt.
+     * Zuständige Kostenträger, bei denen die Rechnung in keinem Antrag steht und auf die auch nicht verzichtet wird.
+     *
+     * @param iterable<Kostentraeger> $alle
+     *
+     * @return list<Kostentraeger>
      */
+    public function nichtEingereichtBei(iterable $alle): array
+    {
+        $erledigt = [
+            ...$this->positionen->map(static fn (Antragsposition $p) => $p->getAntrag()->kostentraeger)->toArray(),
+            ...$this->verzichte->map(static fn (Verzicht $v) => $v->getKostentraeger())->toArray(),
+        ];
+
+        $offen = [];
+        foreach ($alle as $kostentraeger) {
+            if ($kostentraeger->istZustaendigFuer($this) && !\in_array($kostentraeger, $erledigt, true)) {
+                $offen[] = $kostentraeger;
+            }
+        }
+
+        return $offen;
+    }
+
+    /**
+     * Ob der Restbetrag feststeht: voll bezahlt, jeder Antrag hat eine Erklärung (auch Entwürfe zählen als offen),
+     * und bei jedem zuständigen Kostenträger wurde eingereicht oder bewusst verzichtet.
+     *
+     * @param iterable<Kostentraeger> $alle
+     */
+    public function istEndgueltig(iterable $alle): bool
+    {
+        return $this->getNochZuZahlen() <= 0
+            && (!$this->positionen->isEmpty() || !$this->verzichte->isEmpty())
+            && $this->positionen->forAll(static fn ($i, Antragsposition $p) => null !== $p->getAntrag()->erklaerungsdatum)
+            && !$this->nichtEingereichtBei($alle);
+    }
+
+    /** Datum der letzten Kostenübernahmeerklärung, null ohne Erklärung. */
     public function getStichtag(): ?\DateTimeImmutable
     {
-        if ($this->hatLaufendenAntrag() || $this->getNochZuZahlen() > 0) {
-            return null;
-        }
         $daten = array_filter($this->positionen->map(static fn (Antragsposition $p) => $p->getAntrag()->erklaerungsdatum)->toArray());
 
         return $daten ? max($daten) : null;
+    }
+
+    /** Ob ein Teil in einem anderen Kalenderjahr bezahlt wurde als dem der Fälligkeit. */
+    public function istInAnderemJahrBezahlt(): bool
+    {
+        return $this->zahlungen->exists(fn ($i, Zahlung $z) => $z->datum->format('Y') !== $this->faelligkeit->format('Y'));
     }
 }

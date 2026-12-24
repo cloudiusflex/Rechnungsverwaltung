@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Repository\KostentraegerRepository;
 use App\Repository\RechnungRepository;
 use App\Service\Jahresuebersicht;
 use Dompdf\Dompdf;
@@ -12,7 +13,7 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class UebersichtController extends AbstractController
 {
-    public function __construct(private readonly RechnungRepository $rechnungen)
+    public function __construct(private readonly RechnungRepository $rechnungen, private readonly KostentraegerRepository $kostentraeger)
     {
     }
 
@@ -47,7 +48,7 @@ final class UebersichtController extends AbstractController
 
     private function uebersicht(int $jahr): Jahresuebersicht
     {
-        return new Jahresuebersicht($jahr, $this->rechnungen->findeFuerJahr($jahr));
+        return new Jahresuebersicht($jahr, $this->rechnungen->findeFuerJahr($jahr), $this->kostentraeger->findeAlle());
     }
 
     private function download(string $inhalt, string $typ, string $name): Response

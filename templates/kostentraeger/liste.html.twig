@@ -4,9 +4,9 @@
 <div class="kopf"><h1>Kostenträger</h1><a class="knopf" href="{{ path('kostentraeger_neu') }}">Neuer Kostenträger</a></div>
 {% if liste %}
 <div class="tabelle"><table>
-    <thead><tr><th>Bezeichnung</th><th>Bankverbindung</th><th></th></tr></thead>
+    <thead><tr><th>Bezeichnung</th><th>Bankverbindung</th><th>Zuständig</th><th></th></tr></thead>
     <tbody>{% for k in liste %}
-        <tr><td>{{ k.bezeichnung }}</td><td>{{ k.kontonummer|iban }}</td><td><div class="aktionen"><a href="{{ path('kostentraeger_bearbeiten', {id: k.id}) }}">Bearbeiten</a>{{ include('_loeschen.html.twig', {ziel: path('kostentraeger_loeschen', {id: k.id}), frage: 'Diesen Kostenträger löschen?', klasse: 'schlicht'}) }}</div></td></tr>
+        <tr><td>{{ k.bezeichnung }}</td><td>{{ k.kontonummer|iban }}</td><td>{{ [k.zustaendigAb ? 'ab ' ~ k.zustaendigAb|date('d.m.Y'), k.zustaendigBis ? 'bis ' ~ k.zustaendigBis|date('d.m.Y')]|filter(t => t)|join(' ') ?: 'immer' }}</td><td><div class="aktionen"><a href="{{ path('kostentraeger_bearbeiten', {id: k.id}) }}">Bearbeiten</a>{{ include('_loeschen.html.twig', {ziel: path('kostentraeger_loeschen', {id: k.id}), frage: 'Diesen Kostenträger löschen?', klasse: 'schlicht'}) }}</div></td></tr>
     {% endfor %}</tbody>
 </table></div>
 {% else %}<p>Noch keine Kostenträger angelegt.</p>{% endif %}

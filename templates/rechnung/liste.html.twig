@@ -2,6 +2,13 @@
 {% block title %}Rechnungen{% endblock %}
 {% block body %}
 <div class="kopf"><h1>Rechnungen</h1><a class="knopf" href="{{ path('rechnung_neu') }}">Neue Rechnung</a></div>
+{% if offen and gesamt %}
+<nav class="jahre" aria-label="Einreichung">
+    <a href="{{ path('rechnungen') }}" {{ wahl is null ? 'aria-current="page"' }}>Alle ({{ gesamt }})</a>
+    {% for id, o in offen %}<a href="{{ path('rechnungen', {offen: id}) }}" {{ wahl is same as(o.kostentraeger) ? 'aria-current="page"' }}>Nicht eingereicht: {{ o.kostentraeger.bezeichnung }} ({{ o.rechnungen|length }})</a>{% endfor %}
+</nav>
+{% endif %}
+{% if wahl and rechnungen %}<p>Zusammen {{ rechnungen|reduce((summe, r) => summe + r.betrag, 0)|euro }}. <a href="{{ path('antrag_neu', {kostentraeger: wahl.id}) }}">Antrag bei {{ wahl.bezeichnung }} anlegen</a></p>{% endif %}
 {% if rechnungen %}
 <input type="search" data-filter="#liste" placeholder="Liste filtern" aria-label="Liste filtern">
 <div class="tabelle"><table>
@@ -15,5 +22,5 @@
     {% endfor %}
     </tbody>
 </table></div>
-{% else %}<p>Noch keine Rechnungen erfasst.</p>{% endif %}
+{% else %}<p>{{ wahl ? 'Hier ist alles eingereicht oder abgewählt.' : 'Noch keine Rechnungen erfasst.' }}</p>{% endif %}
 {% endblock %}
